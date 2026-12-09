@@ -28,6 +28,7 @@ Icon=$ICON_PATH
 Terminal=false
 Type=Application
 Categories=Office;Utility;
+StartupNotify=true
 StartupWMClass=Notez
 EOF
 

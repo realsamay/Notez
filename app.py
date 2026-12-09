@@ -9,7 +9,7 @@ import sys
 # Ensure we use the venv's python environment
 # This script relies on PyQt5/QtWebEngine installed in the venv
 from PyQt5.QtCore import QObject, QThread, QUrl, Qt, pyqtSignal, pyqtSlot
-from PyQt5.QtGui import QDesktopServices, QIcon
+from PyQt5.QtGui import QDesktopServices, QIcon, QPixmap
 from PyQt5.QtWidgets import QApplication, QMainWindow, QFileDialog
 from PyQt5.QtWebChannel import QWebChannel
 from PyQt5.QtWebEngineWidgets import QWebEngineView, QWebEnginePage, QWebEngineSettings
@@ -17,6 +17,38 @@ from PyQt5.QtWebEngineWidgets import QWebEngineView, QWebEnginePage, QWebEngineS
 
 SETTINGS_PATH = os.path.expanduser("~/.config/notez/settings.json")
 BLINK_CONFIG_DIR = os.path.expanduser("~/.config/blink")
+APP_NAME = "Notez"
+DESKTOP_FILE_NAME = "notez"
+
+
+def _load_app_icon():
+    """Loads multi-size app icon pixmaps so X11 _NET_WM_ICON is never dropped."""
+    icon_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "assets", "notez.png"))
+    if not os.path.exists(icon_path):
+        return QIcon()
+    pixmap = QPixmap(icon_path)
+    if pixmap.isNull():
+        return QIcon(icon_path)
+    icon = QIcon()
+    # Qt5 XCB skips single 1024px icons in _NET_WM_ICON; populate standard desktop sizes too.
+    for size in (16, 24, 32, 48, 64, 128, 256):
+        icon.addPixmap(pixmap.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+    icon.addPixmap(pixmap)
+    return icon
+
+
+def create_application(argv=None):
+    """Creates QApplication with WM_CLASS and desktop ID matching notez.desktop."""
+    QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
+    QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
+    QApplication.setApplicationName(APP_NAME)
+    QApplication.setDesktopFileName(DESKTOP_FILE_NAME)
+    args = [APP_NAME, *(sys.argv[1:] if argv is None else argv[1:])]
+    qt_app = QApplication(args)
+    icon = _load_app_icon()
+    if not icon.isNull():
+        qt_app.setWindowIcon(icon)
+    return qt_app
 
 
 def _load_settings():
@@ -258,11 +290,13 @@ class NotezPage(QWebEnginePage):
 class NotezApp(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Notez")
+        self.setWindowTitle(APP_NAME)
         self.resize(1150, 750)
-        icon_path = os.path.abspath(os.path.join(os.path.dirname(__file__), 'assets', 'notez.png'))
-        if os.path.exists(icon_path):
-            self.setWindowIcon(QIcon(icon_path))
+        icon = QApplication.windowIcon()
+        if icon.isNull():
+            icon = _load_app_icon()
+        if not icon.isNull():
+            self.setWindowIcon(icon)
 
         self.browser = QWebEngineView()
         self.page = NotezPage(self.browser)
@@ -330,12 +364,7 @@ class NotezApp(QMainWindow):
 
 
 if __name__ == '__main__':
-    QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
-    QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
-    app = QApplication(sys.argv)
-    icon_path = os.path.abspath(os.path.join(os.path.dirname(__file__), 'assets', 'notez.png'))
-    if os.path.exists(icon_path):
-        app.setWindowIcon(QIcon(icon_path))
+    app = create_application(sys.argv)
     window = NotezApp()
     window.show()
     sys.exit(app.exec_())

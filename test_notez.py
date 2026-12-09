@@ -2,6 +2,8 @@
 """End-to-end QtWebEngine self-check for Notez."""
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 from PyQt5.QtCore import QUrl, QTimer, QEventLoop
@@ -35,7 +37,11 @@ def wait_ms(ms):
 
 
 def main():
-    qt_app = QApplication(sys.argv)
+    qt_app = notez_app.create_application(sys.argv)
+    assert qt_app.applicationName() == "Notez"
+    assert qt_app.desktopFileName() == "notez"
+    icon_sizes = {(s.width(), s.height()) for s in qt_app.windowIcon().availableSizes()}
+    assert {(16, 16), (32, 32), (64, 64), (128, 128), (1024, 1024)} <= icon_sizes, f"Missing icon sizes: {icon_sizes}"
     tmpdir = tempfile.TemporaryDirectory()
     notez_app.SETTINGS_PATH = os.path.join(tmpdir.name, "notez_settings.json")
     auto_export_dir = os.path.join(tmpdir.name, "exports")
@@ -91,6 +97,12 @@ def main():
     QTimer.singleShot(10000, loaded.quit)
     loaded.exec_()
     wait_ms(1200)
+    if os.environ.get("DISPLAY") and shutil.which("xprop"):
+        xprop_out = subprocess.check_output(
+            ["xprop", "-id", hex(int(win.winId())), "WM_CLASS", "_NET_WM_ICON"]
+        ).decode("utf-8", errors="ignore")
+        assert 'WM_CLASS(STRING) = "Notez", "Notez"' in xprop_out, f"Unexpected WM_CLASS: {xprop_out[:200]}"
+        assert "Icon (128 x 128):" in xprop_out, "Missing 128x128 X11 _NET_WM_ICON"
     try:
         _run_checks(page, bridge, downloaded, pdf_done, auto_export_dir, js_errors)
     finally:

@@ -525,6 +525,92 @@ def _run_checks(page, bridge, downloaded, pdf_done, auto_export_dir, js_errors):
     assert anim_started is True
     wait_ms(300)
 
+    # Verify right editor pane is visible again (opacity === '1') after delete animation when another note remains!
+    after_del_vis = run_js_sync(page, """
+    (() => {
+        const area = document.getElementById('note-capture-area');
+        return {
+            exists: !!area,
+            hasDeletingClass: area ? area.classList.contains('editor-deleting') : null,
+            opacity: area ? getComputedStyle(area).opacity : null,
+        };
+    })();
+    """)
+    print("After-delete editor visibility:", after_del_vis)
+    assert after_del_vis["exists"] and after_del_vis["hasDeletingClass"] is False and after_del_vis["opacity"] == "1"
+
+    # Regression checks:
+    # 1) Create new note from active tag + search filter -> visible on both list & right editor
+    # 2) Rapid delete -> immediate New Note button click -> New Note stays visible on right
+    # 3) Create new note from Empty State
+    # 4) Malformed localStorage entry recovery
+    new_note_reg = run_js_sync(page, """
+    (() => {
+        filterTag('#notes');
+        document.getElementById('search-input').value = 'nonexistent-filter';
+        handleSearch();
+        document.getElementById('new-note-btn').click();
+        const createdId = activeNoteId;
+        const area = document.getElementById('note-capture-area');
+        const titleVal = document.getElementById('note-title-input')?.value;
+        const visibleInList = !!document.querySelector(`#notes-list [data-note-id="${createdId}"]`);
+        const clearedFilters = activeTag === null && searchQuery === '';
+
+        // Rapid delete -> immediate New Note
+        deleteCurrentNote();
+        document.getElementById('new-note-btn').click();
+        const rapidId = activeNoteId;
+        return {
+            visibleRight: !!area && !area.classList.contains('editor-deleting') && getComputedStyle(area).opacity === '1',
+            titleVal,
+            visibleInList,
+            clearedFilters,
+            rapidId,
+            firstId: createdId,
+        };
+    })();
+    """)
+    wait_ms(300)
+    rapid_after = run_js_sync(page, f"""
+    (() => {{
+        const expectedRapidId = {json.dumps(new_note_reg["rapidId"])};
+        const area = document.getElementById('note-capture-area');
+        const rapidStillActive = activeNoteId === expectedRapidId;
+        const rapidNotTrashed = notes.find(n => n.id === expectedRapidId)?.trashed === false;
+        const rapidAreaOpacity = area ? getComputedStyle(area).opacity : null;
+        const rapidDeletingClass = area ? area.classList.contains('editor-deleting') : null;
+
+        // Test empty state -> New Note button via no-match search
+        document.getElementById('search-input').value = '__zz_no_match_999__';
+        handleSearch();
+        const emptyShown = document.getElementById('editor-pane-content').innerText.includes('No notes selected or create a note');
+        document.getElementById('new-note-btn').click();
+        const recoveredArea = document.getElementById('note-capture-area');
+        const recoveredTitle = document.getElementById('note-title-input')?.value;
+        const recoveredVisible = !!recoveredArea && !recoveredArea.classList.contains('editor-deleting') && getComputedStyle(recoveredArea).opacity === '1';
+
+        // Test malformed localStorage normalization (and restore previous storage)
+        const prevSaved = localStorage.getItem('notez_app_data');
+        localStorage.setItem('notez_app_data', JSON.stringify([{{ id: 999 }}]));
+        const norm = loadNormalizedNotes();
+        if (prevSaved !== null) localStorage.setItem('notez_app_data', prevSaved);
+        return {{
+            rapidStillActive,
+            rapidNotTrashed,
+            rapidAreaOpacity,
+            rapidDeletingClass,
+            emptyShown,
+            recoveredTitle,
+            recoveredVisible,
+            normValid: norm.length === 1 && typeof norm[0].title === 'string' && typeof norm[0].body === 'string',
+        }};
+    }})();
+    """)
+    print("New note regression checks:", new_note_reg, rapid_after)
+    assert new_note_reg["visibleRight"] and new_note_reg["titleVal"] == "New Note" and new_note_reg["visibleInList"] and new_note_reg["clearedFilters"]
+    assert rapid_after["rapidStillActive"] and rapid_after["rapidNotTrashed"] and rapid_after["rapidAreaOpacity"] == "1" and rapid_after["rapidDeletingClass"] is False
+    assert rapid_after["emptyShown"] and rapid_after["recoveredTitle"] == "New Note" and rapid_after["recoveredVisible"] and rapid_after["normValid"]
+
     trash_res = run_js_sync(page, """
     (() => {
         const qaId = window._qaId;

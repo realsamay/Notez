@@ -662,11 +662,11 @@
     </div>
 
     <script>
-        let notes = JSON.parse(localStorage.getItem('notez_app_data')) || [
+        const DEFAULT_NOTES = [
             {
                 id: '1',
                 title: 'Welcome to Notez',
-                body: '<p><b>Hello!</b> Welcome to your Notez app.</p><p><br></p><p>Features included:</p><ul><li>True OLED black dark mode (#000000)</li><li>Clean Notes UI with smooth transitions</li><li>Interactive checklists &amp; tables with add row/col</li><li>Inline math calculator (try typing <code>45 * 18 =</code>)</li><li>Drawing canvas &amp; real voice recording</li><li>Export as PDF, PNG, JPEG, Markdown</li><li>Tags (#welcome #notes) and folders</li></ul>',
+                body: '<p><b>Hello!</b> Welcome to your Notez app.</p><p><br></p><p>Features included:</p><ul><li>True OLED black dark mode (#000000)</li><li>Clean Notes UI with smooth transitions</li><li>Interactive circular checklists &amp; tables with add row/col</li><li>Inline math calculator (try typing <code>45 * 18 =</code>)</li><li>Drawing canvas, image paste/resize &amp; voice recording</li><li>Export as PDF, PNG, JPEG, Markdown</li><li>Tags (#welcome #notes) and folders</li></ul>',
                 folder: 'Personal',
                 pinned: true,
                 locked: false,
@@ -674,6 +674,28 @@
                 updatedAt: new Date().toISOString()
             }
         ];
+
+        function loadNormalizedNotes() {
+            try {
+                const parsed = JSON.parse(localStorage.getItem('notez_app_data'));
+                if (!Array.isArray(parsed)) return DEFAULT_NOTES;
+                return parsed.map((n, idx) => ({
+                    ...n,
+                    id: String(n?.id || (Date.now() + idx)),
+                    title: typeof n?.title === 'string' ? n.title : '',
+                    body: typeof n?.body === 'string' ? n.body : '<p><br></p>',
+                    folder: typeof n?.folder === 'string' && n.folder ? n.folder : 'Personal',
+                    pinned: !!n?.pinned,
+                    locked: !!n?.locked,
+                    trashed: !!n?.trashed,
+                    updatedAt: n?.updatedAt || new Date().toISOString(),
+                }));
+            } catch (e) {
+                return DEFAULT_NOTES;
+            }
+        }
+
+        let notes = loadNormalizedNotes();
 
         let folders = JSON.parse(localStorage.getItem('notez_folders')) || ['Personal', 'Work & Projects', 'Ideas'];
         let activeFolder = 'all';
@@ -690,6 +712,9 @@
         let exportDir = '';
         let exportBranding = localStorage.getItem('notez_export_branding') !== 'false';
         let contextTargetImg = null;
+        let isDeletingNote = false;
+        let deleteTimer = null;
+        let lastRenderedNoteId = null;
 
         function initNotezBridge() {
             if (typeof QWebChannel === 'undefined' || !window.qt || !window.qt.webChannelTransport) return;
@@ -814,7 +839,7 @@
             const allTags = new Set();
             notes.forEach(n => {
                 if (n.trashed || n.locked) return;
-                const plain = n.body.replace(/<[^>]*>/g, ' ');
+                const plain = (n.body || '').replace(/<[^>]*>/g, ' ');
                 const matches = plain.match(/(?:^|\s)(#[a-zA-Z][a-zA-Z0-9_-]*)/g);
                 if (matches) matches.forEach(m => allTags.add(m.trim()));
             });
@@ -849,9 +874,9 @@
                     const matchesFolder = activeFolder === 'all' || n.folder === activeFolder;
                     if (!matchesFolder) return false;
                 }
-                const plain = n.locked ? '' : n.body.replace(/<[^>]*>/g, ' ');
+                const plain = n.locked ? '' : (n.body || '').replace(/<[^>]*>/g, ' ');
                 if (activeTag && !plain.includes(activeTag)) return false;
-                if (q && !n.title.toLowerCase().includes(q) && !plain.toLowerCase().includes(q)) return false;
+                if (q && !(n.title || '').toLowerCase().includes(q) && !plain.toLowerCase().includes(q)) return false;
                 return true;
             }).sort((a, b) => {
                 if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
@@ -861,6 +886,7 @@
 
         function renderNotesList() {
             const listEl = document.getElementById('notes-list');
+            const prevScroll = listEl.scrollTop;
             const items = filteredNotes();
 
             if (items.length === 0) {
@@ -873,7 +899,7 @@
                 listEl.className = "flex-1 overflow-y-auto p-3 grid grid-cols-2 gap-2 content-start";
                 listEl.innerHTML = items.map(n => {
                     const isActive = n.id === activeNoteId;
-                    const plainBody = n.locked ? 'Locked note' : n.body.replace(/<[^>]*>/g, ' ').trim();
+                    const plainBody = n.locked ? 'Locked note' : (n.body || '').replace(/<[^>]*>/g, ' ').trim();
                     const bg = isActive
                         ? 'bg-notez-amber text-white shadow-md'
                         : 'bg-white dark:bg-notez-cardDark hover:bg-black/5 dark:hover:bg-white/5 text-notez-textLight dark:text-notez-textDark';
@@ -890,7 +916,7 @@
                 listEl.innerHTML = items.map(n => {
                     const isActive = n.id === activeNoteId;
                     const dateStr = formatDate(n.updatedAt);
-                    const plainBody = n.locked ? 'Locked note' : n.body.replace(/<[^>]*>/g, ' ').trim();
+                    const plainBody = n.locked ? 'Locked note' : (n.body || '').replace(/<[^>]*>/g, ' ').trim();
                     const bgClass = isActive
                         ? 'bg-notez-amber text-white shadow-sm'
                         : 'hover:bg-black/5 dark:hover:bg-white/5 text-notez-textLight dark:text-notez-textDark';
@@ -912,32 +938,38 @@
                     `;
                 }).join('');
             }
+            listEl.scrollTop = prevScroll;
         }
 
         function setToolbarState(enabled, note) {
             const formatControls = document.getElementById('format-controls');
-            const rightControls = [
+            const nonTrashControls = [
                 document.getElementById('folder-picker-btn'),
                 document.getElementById('pin-btn'),
                 document.getElementById('lock-btn'),
                 document.getElementById('export-btn'),
-                document.getElementById('delete-btn'),
             ];
             if (formatControls) {
                 formatControls.classList.toggle('opacity-35', !enabled);
                 formatControls.classList.toggle('pointer-events-none', !enabled);
             }
-            const hasNote = !!note;
-            rightControls.forEach(btn => {
+            const canOrganize = !!(note && !note.trashed);
+            nonTrashControls.forEach(btn => {
                 if (!btn) return;
-                btn.disabled = !hasNote;
-                btn.classList.toggle('opacity-35', !hasNote);
-                btn.classList.toggle('pointer-events-none', !hasNote);
+                btn.disabled = !canOrganize;
+                btn.classList.toggle('opacity-35', !canOrganize);
+                btn.classList.toggle('pointer-events-none', !canOrganize);
             });
             const exportBtn = document.getElementById('export-btn');
             if (exportBtn && note && note.locked) {
                 exportBtn.disabled = true;
                 exportBtn.classList.add('opacity-35', 'pointer-events-none');
+            }
+            const deleteBtn = document.getElementById('delete-btn');
+            if (deleteBtn) {
+                deleteBtn.disabled = !note;
+                deleteBtn.classList.toggle('opacity-35', !note);
+                deleteBtn.classList.toggle('pointer-events-none', !note);
             }
         }
 
@@ -954,7 +986,8 @@
             const container = document.getElementById('editor-pane-content');
             const note = notes.find(n => n.id === activeNoteId);
 
-            if (!note || (activeFolder === 'trash' && !note.trashed)) {
+            if (!note || (activeFolder === 'trash') !== !!note.trashed) {
+                lastRenderedNoteId = null;
                 setToolbarState(false, null);
                 container.innerHTML = `
                     <div class="flex-1 flex flex-col items-center justify-center text-notez-subtextLight dark:text-notez-subtextDark select-none px-6 text-center">
@@ -987,6 +1020,14 @@
                     </div>
                 `;
             }
+
+            const captureArea = document.getElementById('note-capture-area');
+            if (captureArea) {
+                // Ensure deleting animation state never persists on subsequent or newly created notes.
+                captureArea.classList.remove('editor-deleting');
+                if (lastRenderedNoteId !== note.id) captureArea.scrollTop = 0;
+            }
+            lastRenderedNoteId = note.id;
 
             const titleInput = document.getElementById('note-title-input');
             const bodyEditor = document.getElementById('note-body-editor');
@@ -1029,8 +1070,8 @@
             setToolbarState(!note.trashed, note);
             titleInput.disabled = !!note.trashed;
             bodyEditor.contentEditable = note.trashed ? 'false' : 'true';
-            titleInput.value = note.title;
-            bodyEditor.innerHTML = note.body;
+            titleInput.value = note.title || '';
+            bodyEditor.innerHTML = note.body || '<p><br></p>';
             savedEditorRange = null;
             updateWordCount();
             updateToolbarActiveStates();
@@ -1177,9 +1218,18 @@
             sel.addRange(range);
         }
 
-        function selectNote(id) { activeNoteId = id; render(); }
+        function cancelPendingDelete() {
+            if (deleteTimer) {
+                clearTimeout(deleteTimer);
+                deleteTimer = null;
+                isDeletingNote = false;
+            }
+        }
+
+        function selectNote(id) { cancelPendingDelete(); activeNoteId = id; render(); }
 
         function filterFolder(folder) {
+            cancelPendingDelete();
             activeFolder = folder;
             activeTag = null;
             document.getElementById('current-folder-title').innerText =
@@ -1190,6 +1240,7 @@
         }
 
         function filterTag(tag) {
+            cancelPendingDelete();
             activeTag = activeTag === tag ? null : tag;
             const items = filteredNotes();
             activeNoteId = items.length > 0 ? items[0].id : null;
@@ -1197,12 +1248,22 @@
         }
 
         function createNewNote() {
-            const newId = Date.now().toString();
+            cancelPendingDelete();
+            let newId = Date.now().toString();
+            while (notes.some(n => n.id === newId)) {
+                newId = String(Number(newId) + 1);
+            }
             const targetFolder = (activeFolder === 'all' || activeFolder === 'trash') ? 'Personal' : activeFolder;
             if (activeFolder === 'trash') {
                 activeFolder = 'all';
                 document.getElementById('current-folder-title').innerText = 'All Notes';
             }
+            // Clear active tag/search filters so the new note is visible in both list and editor panes.
+            activeTag = null;
+            searchQuery = '';
+            const searchInput = document.getElementById('search-input');
+            if (searchInput) searchInput.value = '';
+
             const newNote = {
                 id: newId,
                 title: 'New Note',
@@ -1218,6 +1279,7 @@
             saveNotesToStorage();
             render();
             setTimeout(() => {
+                document.querySelector(`#notes-list [data-note-id="${CSS.escape(newId)}"]`)?.scrollIntoView({ block: 'nearest' });
                 const titleInput = document.getElementById('note-title-input');
                 if (titleInput) { titleInput.focus(); titleInput.select(); }
             }, 30);
@@ -1543,7 +1605,6 @@
             showToast('Password lock removed');
         }
 
-        let isDeletingNote = false;
         function deleteCurrentNote() {
             if (isDeletingNote) return;
             const note = notes.find(n => n.id === activeNoteId);
@@ -1558,7 +1619,8 @@
             if (listCard) listCard.classList.add('note-deleting-item');
             if (editorArea) editorArea.classList.add('editor-deleting');
 
-            setTimeout(() => {
+            deleteTimer = setTimeout(() => {
+                deleteTimer = null;
                 const target = notes.find(n => n.id === targetId);
                 if (target) {
                     if (target.trashed) {
@@ -1590,6 +1652,10 @@
 
         function handleSearch() {
             searchQuery = document.getElementById('search-input').value;
+            const items = filteredNotes();
+            if (!items.some(n => n.id === activeNoteId)) {
+                activeNoteId = items.length > 0 ? items[0].id : null;
+            }
             render();
         }
 
@@ -1938,9 +2004,11 @@
             closeExportModal();
             const prevTitle = document.title;
             document.title = note.title || 'Note';
+            const restoreTitle = () => { document.title = prevTitle; };
+            window.addEventListener('afterprint', restoreTitle, { once: true });
             setTimeout(() => {
                 window.print();
-                document.title = prevTitle;
+                setTimeout(restoreTitle, 400);
             }, 60);
         }
 
@@ -1965,10 +2033,12 @@
                     scale: 2,
                     useCORS: true,
                     scrollY: 0,
+                    y: 0,
                     windowHeight: target.scrollHeight + 80,
                     onclone: (clonedDoc) => {
                         const clonedArea = clonedDoc.getElementById('note-capture-area');
                         if (clonedArea) {
+                            clonedArea.scrollTop = 0;
                             clonedArea.style.height = 'auto';
                             clonedArea.style.maxHeight = 'none';
                             clonedArea.style.overflow = 'visible';
@@ -2585,6 +2655,8 @@
             document.getElementById('dark-mode-label').innerText = isDark ? 'Dark Mode' : 'Light Mode';
             const wrap = document.getElementById('dark-mode-icon-wrap');
             if (wrap) wrap.innerHTML = `<i data-lucide="${isDark ? 'sun' : 'moon'}" class="w-4 h-4"></i>`;
+            const themeBtn = document.getElementById('theme-toggle-btn');
+            if (themeBtn) themeBtn.title = isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
         }
         function toggleDarkMode() {
             isDark = !isDark;

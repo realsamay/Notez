@@ -5,7 +5,7 @@
   <br>
   <strong>A fast, simple, and secure desktop notes application for Linux.</strong>
   <br>
-  <em>Rich text, circular checklists, tables, inline math, voice notes, images, and one-click exports to PDF, PNG, JPEG, and Markdown — works seamlessly with <strong>@Blink</strong> Face ID.</em>
+  <em>Rich text, circular checklists, tables, inline math, voice notes, images, and one-click exports to PDF, PNG, JPEG, and Markdown — works seamlessly with <strong>@Blink-faceunlock</strong> Face ID.</em>
 </p>
 
 <p align="center">

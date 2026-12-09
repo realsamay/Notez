@@ -10,7 +10,8 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat&logo=python&logoColor=white" alt="Python 3.10+" />
-  <img src="https://img.shields.io/badge/Desktop-PyQt5%20%2B%20WebEngine-41CD52?style=flat" alt="PyQt5 and WebEngine" />
+  <img src="https://img.shields.io/badge/Desktop-PyQt6%20%2B%20WebEngine-41CD52?style=flat" alt="PyQt6 and WebEngine" />
+  <img src="https://img.shields.io/badge/License-GPLv3-blue?style=flat" alt="GPL-3.0-or-later" />
   <img src="https://img.shields.io/badge/Platform-Linux-0078D6?style=flat&logo=linux&logoColor=white" alt="Linux Desktop" />
   <a href="https://blink-faceunlock.vercel.app">
     <img src="https://img.shields.io/badge/Works%20with-Blink%20Face%20ID-FF9F0A?style=flat" alt="Works with Blink Face Unlock" />
@@ -66,7 +67,16 @@ chmod +x install.sh
 ./install.sh
 ```
 
-`install.sh` creates an isolated Python virtual environment (`.venv`), installs `PyQt5` and `PyQtWebEngine`, and registers the **Notez** desktop application launcher (`~/.local/share/applications/notez.desktop`).
+`install.sh` creates an isolated Python virtual environment (`.venv`), installs `PyQt6` and `PyQt6-WebEngine`, and registers the **Notez** desktop application launcher (`~/.local/share/applications/notez.desktop`).
+
+### Flatpak (Linux Sandbox Build)
+
+Build and test the local Flatpak package directly from the repository manifest (`packaging/io.github.realsamay.Notez.yml`):
+
+```bash
+flatpak run org.flatpak.Builder --user --install --force-clean build-dir packaging/io.github.realsamay.Notez.yml
+flatpak run io.github.realsamay.Notez
+```
 
 ### Launch
 
@@ -105,11 +115,16 @@ Run the automated QtWebEngine end-to-end test suite (uses an isolated temporary 
 
 ```text
 Notez/
-├── app.py              # PyQt5 + QtWebEngine desktop shell, export/print handlers & Blink bridge
+├── app.py              # PyQt6 + QtWebEngine desktop shell, export/print handlers & Blink bridge
 ├── index.html          # Single-page UI, rich editor, media tools, modals & client persistence
-├── assets/notez.png    # Application icon
+├── assets/
+│   ├── notez.png       # Application icon
+│   ├── screenshots/    # Desktop screenshots for AppStream metadata
+│   └── vendor/         # Locally bundled Tailwind, Lucide, and html2canvas (100% offline)
+├── packaging/          # Flatpak manifest, desktop entry & AppStream metainfo XML
+├── LICENSE             # GPL-3.0-or-later license
 ├── install.sh          # Linux virtualenv setup & desktop launcher installer
-├── requirements.txt    # Python dependencies (PyQt5, PyQtWebEngine)
+├── requirements.txt    # Python dependencies (PyQt6, PyQt6-WebEngine)
 └── test_notez.py       # Automated end-to-end QtWebEngine verification suite
 ```
 

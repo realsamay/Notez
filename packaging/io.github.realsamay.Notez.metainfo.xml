@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.realsamay.Notez</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Notez</name>
+  <summary>Simple and secure offline notes</summary>
+
+  <developer id="io.github.realsamay">
+    <name>Samay</name>
+  </developer>
+
+  <description>
+    <p>Notez is a fast, clutter-free, offline-first personal notebook for organizing ideas, checklists, tables, sketches, and voice recordings locally on your computer.</p>
+    <ul>
+      <li>Organize with folders, tags, pinned notes, instant search, and List or Gallery views</li>
+      <li>Switch between Light Mode and pure black Dark Mode</li>
+      <li>Format notes with headings, custom text colors, stacked circular checklists, dynamic tables, and inline math evaluation</li>
+      <li>Attach or paste images (with right-click resize), sketch on the built-in canvas, and record voice notes with a live waveform visualizer</li>
+      <li>Lock individual notes with a password or optional Blink Face ID integration</li>
+      <li>Export notes to PDF, PNG, JPEG, or Markdown with configurable auto-save folder and optional branding watermark</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">io.github.realsamay.Notez.desktop</launchable>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#FFDF9E</color>
+    <color type="primary" scheme_preference="dark">#4A2E00</color>
+  </branding>
+
+  <url type="homepage">https://github.com/realsamay/Notez</url>
+  <url type="bugtracker">https://github.com/realsamay/Notez/issues</url>
+  <url type="vcs-browser">https://github.com/realsamay/Notez</url>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Clean 3-pane editor with circular checklists, tables, and inline math</caption>
+      <image>https://raw.githubusercontent.com/realsamay/Notez/v1.0.0/assets/screenshots/notez-light.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>True black dark mode workspace</caption>
+      <image>https://raw.githubusercontent.com/realsamay/Notez/v1.0.0/assets/screenshots/notez-dark.png</image>
+    </screenshot>
+  </screenshots>
+
+  <categories>
+    <category>Office</category>
+    <category>Utility</category>
+  </categories>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="1.0.0" date="2026-12-09">
+      <description>
+        <p>First packaged desktop release with rich text editing, circular checklists, tables, inline math, image paste and resize, voice recording, password and Blink locking, and PDF/PNG/JPEG/Markdown exports.</p>
+      </description>
+    </release>
+  </releases>
+</component>

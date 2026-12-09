@@ -6,11 +6,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from PyQt5.QtCore import QUrl, QTimer, QEventLoop
-from PyQt5.QtGui import QDesktopServices
-from PyQt5.QtWidgets import QApplication, QMainWindow
-from PyQt5.QtWebChannel import QWebChannel
-from PyQt5.QtWebEngineWidgets import QWebEngineView, QWebEngineProfile, QWebEngineSettings, QWebEnginePage
+from PyQt6.QtCore import QUrl, QTimer, QEventLoop
+from PyQt6.QtGui import QDesktopServices
+from PyQt6.QtWidgets import QApplication, QMainWindow
+from PyQt6.QtWebChannel import QWebChannel
+from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
+from PyQt6.QtWebEngineWidgets import QWebEngineView
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import app as notez_app
@@ -26,20 +27,20 @@ def run_js_sync(page, script):
 
     page.runJavaScript(script, cb)
     QTimer.singleShot(8000, loop.quit)
-    loop.exec_()
+    loop.exec()
     return result.get("val")
 
 
 def wait_ms(ms):
     loop = QEventLoop()
     QTimer.singleShot(ms, loop.quit)
-    loop.exec_()
+    loop.exec()
 
 
 def main():
     qt_app = notez_app.create_application(sys.argv)
-    assert qt_app.applicationName() == "Notez"
-    assert qt_app.desktopFileName() == "notez"
+    assert qt_app.applicationName() == notez_app.APP_NAME
+    assert qt_app.desktopFileName() == notez_app.DESKTOP_FILE_NAME
     icon_sizes = {(s.width(), s.height()) for s in qt_app.windowIcon().availableSizes()}
     assert {(16, 16), (32, 32), (64, 64), (128, 128), (1024, 1024)} <= icon_sizes, f"Missing icon sizes: {icon_sizes}"
     tmpdir = tempfile.TemporaryDirectory()
@@ -59,13 +60,13 @@ def main():
 
     class TestNotezPage(notez_app.NotezPage):
         def javaScriptConsoleMessage(self, level, msg, line, src):
-            if level >= 2:
+            if level == QWebEnginePage.JavaScriptConsoleMessageLevel.ErrorMessageLevel:
                 js_errors.append(f"line {line}: {msg}")
 
     page = TestNotezPage(profile, view)
     win.page = page
     view.setPage(page)
-    view.settings().setAttribute(QWebEngineSettings.PlaybackRequiresUserGesture, False)
+    view.settings().setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, False)
 
     channel = QWebChannel(page)
     bridge = notez_app.NotezBridge(win)
@@ -84,7 +85,7 @@ def main():
         target = os.path.join(auto_export_dir, suggested)
         dl.setDownloadDirectory(auto_export_dir)
         dl.setDownloadFileName(suggested)
-        dl.finished.connect(lambda p=target: downloaded.append(p))
+        dl.isFinishedChanged.connect(lambda p=target, d=dl: d.isFinished() and downloaded.append(p))
         dl.accept()
 
     profile.downloadRequested.connect(on_download)
@@ -95,7 +96,7 @@ def main():
     view.loadFinished.connect(lambda ok: loaded.quit())
     view.setUrl(QUrl.fromLocalFile(os.path.abspath(os.path.join(os.path.dirname(__file__), "index.html"))))
     QTimer.singleShot(10000, loaded.quit)
-    loaded.exec_()
+    loaded.exec()
     wait_ms(1200)
     if os.environ.get("DISPLAY") and shutil.which("xprop"):
         xprop_out = subprocess.check_output(
@@ -337,7 +338,7 @@ def _run_checks(page, bridge, downloaded, pdf_done, auto_export_dir, js_errors):
     opened_urls = []
     orig_open_url = QDesktopServices.openUrl
     QDesktopServices.openUrl = staticmethod(lambda u: (opened_urls.append(u.toString()), True)[1])
-    nav_allowed = page.acceptNavigationRequest(QUrl("https://blink-faceunlock.vercel.app"), QWebEnginePage.NavigationTypeLinkClicked, True)
+    nav_allowed = page.acceptNavigationRequest(QUrl("https://blink-faceunlock.vercel.app"), QWebEnginePage.NavigationType.NavigationTypeLinkClicked, True)
     QDesktopServices.openUrl = orig_open_url
     assert nav_allowed is False and opened_urls == ["https://blink-faceunlock.vercel.app"]
 

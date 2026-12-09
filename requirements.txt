@@ -1,2 +1,2 @@
-pyqt5>=5.15.0
-pyqtwebengine>=5.15.0
+PyQt6>=6.6.0
+PyQt6-WebEngine>=6.6.0

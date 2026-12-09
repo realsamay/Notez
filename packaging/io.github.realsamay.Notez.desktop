@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Notez
+Comment=Simple and secure desktop notes application
+Exec=notez
+Icon=io.github.realsamay.Notez
+Terminal=false
+Type=Application
+Categories=Office;Utility;
+StartupNotify=true
+StartupWMClass=Notez
+Keywords=notes;markdown;checklist;pdf;voice;

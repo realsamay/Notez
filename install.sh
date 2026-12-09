@@ -9,12 +9,12 @@ echo "Installing Notez desktop application..."
 
 cd "$APP_DIR"
 
-# Ensure venv exists and packages are installed
+# Ensure venv exists and PyQt6 packages are installed
 if [ ! -d ".venv" ]; then
     python3 -m venv .venv
     ./.venv/bin/pip install --upgrade pip
-    ./.venv/bin/pip install -r requirements.txt
 fi
+./.venv/bin/python -c "import PyQt6.QtWebEngineWidgets" 2>/dev/null || ./.venv/bin/pip install -r requirements.txt
 
 # Create desktop entry
 mkdir -p "$HOME/.local/share/applications"

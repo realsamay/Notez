@@ -6,19 +6,23 @@ import shutil
 import socket
 import subprocess
 import sys
-# Ensure we use the venv's python environment
-# This script relies on PyQt5/QtWebEngine installed in the venv
-from PyQt5.QtCore import QObject, QThread, QUrl, Qt, pyqtSignal, pyqtSlot
-from PyQt5.QtGui import QDesktopServices, QIcon, QPixmap
-from PyQt5.QtWidgets import QApplication, QMainWindow, QFileDialog
-from PyQt5.QtWebChannel import QWebChannel
-from PyQt5.QtWebEngineWidgets import QWebEngineView, QWebEnginePage, QWebEngineSettings
+# Ensure we use the venv's python environment (or Flatpak PyQt6 runtime)
+from PyQt6.QtCore import QObject, QThread, QUrl, Qt, pyqtSignal, pyqtSlot
+from PyQt6.QtGui import QDesktopServices, QIcon, QPixmap
+from PyQt6.QtWidgets import QApplication, QMainWindow, QFileDialog
+from PyQt6.QtWebChannel import QWebChannel
+from PyQt6.QtWebEngineCore import QWebEngineDownloadRequest, QWebEnginePage, QWebEngineSettings
+from PyQt6.QtWebEngineWidgets import QWebEngineView
 
 
-SETTINGS_PATH = os.path.expanduser("~/.config/notez/settings.json")
+SETTINGS_PATH = os.path.join(
+    os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+    "notez",
+    "settings.json",
+)
 BLINK_CONFIG_DIR = os.path.expanduser("~/.config/blink")
 APP_NAME = "Notez"
-DESKTOP_FILE_NAME = "notez"
+DESKTOP_FILE_NAME = os.environ.get("FLATPAK_ID") or "notez"
 
 
 def _load_app_icon():
@@ -30,17 +34,15 @@ def _load_app_icon():
     if pixmap.isNull():
         return QIcon(icon_path)
     icon = QIcon()
-    # Qt5 XCB skips single 1024px icons in _NET_WM_ICON; populate standard desktop sizes too.
+    # XCB skips single 1024px icons in _NET_WM_ICON; populate standard desktop sizes too.
     for size in (16, 24, 32, 48, 64, 128, 256):
-        icon.addPixmap(pixmap.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        icon.addPixmap(pixmap.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
     icon.addPixmap(pixmap)
     return icon
 
 
 def create_application(argv=None):
-    """Creates QApplication with WM_CLASS and desktop ID matching notez.desktop."""
-    QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
-    QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
+    """Creates QApplication with WM_CLASS and desktop ID matching the desktop entry."""
     QApplication.setApplicationName(APP_NAME)
     QApplication.setDesktopFileName(DESKTOP_FILE_NAME)
     args = [APP_NAME, *(sys.argv[1:] if argv is None else argv[1:])]
@@ -251,10 +253,10 @@ class NotezPage(QWebEnginePage):
 
     def _on_permission_requested(self, origin, feature):
         # Only grant microphone capture to the bundled local HTML file.
-        if origin.isLocalFile() and feature == QWebEnginePage.MediaAudioCapture:
-            self.setFeaturePermission(origin, feature, QWebEnginePage.PermissionGrantedByUser)
+        if origin.isLocalFile() and feature == QWebEnginePage.Feature.MediaAudioCapture:
+            self.setFeaturePermission(origin, feature, QWebEnginePage.PermissionPolicy.PermissionGrantedByUser)
         else:
-            self.setFeaturePermission(origin, feature, QWebEnginePage.PermissionDeniedByUser)
+            self.setFeaturePermission(origin, feature, QWebEnginePage.PermissionPolicy.PermissionDeniedByUser)
 
     def _on_print_requested(self):
         cfg = _load_settings()
@@ -301,7 +303,7 @@ class NotezApp(QMainWindow):
         self.browser = QWebEngineView()
         self.page = NotezPage(self.browser)
         self.browser.setPage(self.page)
-        self.browser.settings().setAttribute(QWebEngineSettings.PlaybackRequiresUserGesture, False)
+        self.browser.settings().setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, False)
 
         self.channel = QWebChannel(self.page)
         self.bridge = NotezBridge(self)
@@ -329,7 +331,7 @@ class NotezApp(QMainWindow):
                 path = os.path.join(export_dir, suggested)
                 download.setDownloadDirectory(export_dir)
                 download.setDownloadFileName(suggested)
-                download.finished.connect(lambda p=path, d=download: self._notify_download_done(p, d))
+                download.isFinishedChanged.connect(lambda p=path, d=download: self._notify_download_done(p, d))
                 download.accept()
                 return
             except OSError as exc:
@@ -354,11 +356,13 @@ class NotezApp(QMainWindow):
 
         download.setDownloadDirectory(os.path.dirname(path))
         download.setDownloadFileName(os.path.basename(path))
-        download.finished.connect(lambda p=path, d=download: self._notify_download_done(p, d))
+        download.isFinishedChanged.connect(lambda p=path, d=download: self._notify_download_done(p, d))
         download.accept()
 
     def _notify_download_done(self, path, download):
-        ok = download.state() == download.DownloadCompleted
+        if not download.isFinished():
+            return
+        ok = download.state() == QWebEngineDownloadRequest.DownloadState.DownloadCompleted
         msg = f"Saved {path}" if ok else f"Failed to export {os.path.basename(path)}"
         _show_toast(self.page, msg, is_error=not ok)
 
@@ -367,4 +371,4 @@ if __name__ == '__main__':
     app = create_application(sys.argv)
     window = NotezApp()
     window.show()
-    sys.exit(app.exec_())
+    sys.exit(app.exec())

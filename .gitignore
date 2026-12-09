@@ -4,6 +4,10 @@ __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
+.flatpak-builder/
+build-dir/
+repo/
+*.flatpak
 *.log
 .DS_Store
 Thumbs.db

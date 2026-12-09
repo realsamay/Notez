@@ -1,0 +1,51 @@
+app-id: io.github.realsamay.Notez
+runtime: org.kde.Platform
+runtime-version: '6.11'
+sdk: org.kde.Sdk
+base: com.riverbankcomputing.PyQt.BaseApp
+base-version: '6.11'
+command: notez
+cleanup-commands:
+  - /app/cleanup-BaseApp.sh
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --socket=pulseaudio
+  - --env=QTWEBENGINEPROCESS_PATH=/app/bin/QtWebEngineProcess
+
+modules:
+  - name: notez
+    buildsystem: simple
+    build-commands:
+      - install -Dm644 app.py /app/share/notez/app.py
+      - install -Dm644 index.html /app/share/notez/index.html
+      - install -Dm644 assets/notez.png /app/share/notez/assets/notez.png
+      - cp -r assets/vendor /app/share/notez/assets/vendor
+      - install -Dm644 LICENSE /app/share/licenses/io.github.realsamay.Notez/LICENSE
+      - install -Dm644 packaging/io.github.realsamay.Notez.desktop /app/share/applications/io.github.realsamay.Notez.desktop
+      - install -Dm644 packaging/io.github.realsamay.Notez.metainfo.xml /app/share/metainfo/io.github.realsamay.Notez.metainfo.xml
+      - |
+        QT_QPA_PLATFORM=offscreen python3 -c '
+        import os, sys
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtGui import QGuiApplication, QImage
+        app = QGuiApplication(sys.argv)
+        img = QImage("assets/notez.png")
+        for sz in (64, 128, 256, 512):
+            d = f"/app/share/icons/hicolor/{sz}x{sz}/apps"
+            os.makedirs(d, exist_ok=True)
+            img.scaled(sz, sz, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation).save(f"{d}/io.github.realsamay.Notez.png")
+        '
+      - |
+        install -Dm755 /dev/stdin /app/bin/notez << 'EOF'
+        #!/bin/sh
+        exec python3 /app/share/notez/app.py "$@"
+        EOF
+    sources:
+      - type: git
+        url: https://github.com/realsamay/Notez.git
+        tag: v1.0.0
+        commit: TBD

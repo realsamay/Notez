@@ -1,0 +1,2602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Notez</title>
+    <link rel="icon" type="image/png" href="assets/notez.png">
+    <!-- shortcut: loads Tailwind, Lucide, and html2canvas from CDN; vendor locally if offline/airgapped Linux support is required. -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+    <script>
+        tailwind.config = {
+            // Use classic descendant selector instead of :is(.dark *) for QtWebEngine 5.15 (Chrome 87) compatibility.
+            darkMode: ['variant', ['.dark &', '&.dark']],
+            theme: {
+                extend: {
+                    colors: {
+                        notez: {
+                            amber: '#FF9F0A',
+                            amberHover: '#E08B00',
+                            bgLight: '#F6F6F6',
+                            listLight: '#FAFAFA',
+                            cardLight: '#FFFFFF',
+                            borderLight: 'rgba(0, 0, 0, 0.08)',
+                            textLight: '#1D1D1F',
+                            subtextLight: '#86868B',
+
+                            bgDark: '#000000',
+                            listDark: '#000000',
+                            cardDark: '#121212',
+                            borderDark: 'rgba(255, 255, 255, 0.12)',
+                            textDark: '#F5F5F7',
+                            subtextDark: '#98989D'
+                        }
+                    },
+                    fontFamily: {
+                        sans: ["system-ui", "Inter", "Cantarell", "Helvetica Neue", "Helvetica", "Arial", "sans-serif"]
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .glass-sidebar { background: #F0F0F2; }
+        .dark .glass-sidebar { background: #000000; }
+        .glass-list { background: #FAFAFA; }
+        .dark .glass-list { background: #000000; }
+
+        .btn-ui {
+            padding: 8px 16px;
+            border-radius: 12px;
+            font-size: 13px;
+            font-weight: 500;
+            transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .toolbar-btn.is-active {
+            background-color: rgba(255, 159, 10, 0.16);
+            color: #FF9F0A;
+        }
+        .note-transition {
+            transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        @keyframes noteListExit {
+            0% {
+                opacity: 1;
+                transform: translateX(0) scale(1);
+                max-height: 140px;
+            }
+            100% {
+                opacity: 0;
+                transform: translateX(-28px) scale(0.95);
+                max-height: 0;
+                padding-top: 0;
+                padding-bottom: 0;
+                margin-top: 0;
+                margin-bottom: 0;
+                border-width: 0;
+                overflow: hidden;
+            }
+        }
+        .note-deleting-item {
+            animation: noteListExit 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            pointer-events: none;
+        }
+        .editor-deleting {
+            opacity: 0;
+            transform: translateY(8px) scale(0.985);
+            transition: opacity 0.2s ease, transform 0.2s ease;
+            pointer-events: none;
+        }
+
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.15); border-radius: 3px; }
+        .dark ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.2); }
+
+        body {
+            user-select: none;
+            -webkit-font-smoothing: antialiased;
+        }
+        button {
+            background-color: transparent;
+        }
+        #folder-picker-menu,
+        #image-context-menu {
+            background-color: rgba(255, 255, 255, 0.98);
+        }
+        .dark #folder-picker-menu,
+        .dark #image-context-menu {
+            background-color: #18181B;
+        }
+        input, textarea, [contenteditable] {
+            user-select: text;
+        }
+
+        /* Editor typography & dark-mode contrast */
+        #note-body-editor {
+            color: #1D1D1F;
+            word-break: break-word;
+        }
+        .dark #note-body-editor {
+            color: #F5F5F7 !important;
+        }
+        .dark #note-body-editor p,
+        .dark #note-body-editor div,
+        .dark #note-body-editor li,
+        .dark #note-body-editor td,
+        .dark #note-body-editor th,
+        .dark #note-body-editor blockquote {
+            color: #F5F5F7;
+        }
+        /* Keep pasted/legacy explicit black text legible in dark mode */
+        .dark #note-body-editor font[color="#000000"],
+        .dark #note-body-editor font[color="#1D1D1F"],
+        .dark #note-body-editor font[color="#1d1d1f"],
+        .dark #note-body-editor [style*="color: rgb(0, 0, 0)"],
+        .dark #note-body-editor [style*="color: rgb(29, 29, 31)"] {
+            color: #F5F5F7 !important;
+        }
+
+        #note-body-editor h1 {
+            font-size: 1.85rem;
+            font-weight: 700;
+            line-height: 1.25;
+            margin-top: 0.9rem;
+            margin-bottom: 0.45rem;
+            color: #111111;
+        }
+        .dark #note-body-editor h1 {
+            color: #FFFFFF !important;
+        }
+        #note-body-editor h2 {
+            font-size: 1.38rem;
+            font-weight: 600;
+            line-height: 1.3;
+            margin-top: 0.75rem;
+            margin-bottom: 0.35rem;
+            color: #222222;
+        }
+        .dark #note-body-editor h2 {
+            color: #FFFFFF !important;
+        }
+        #note-body-editor ul {
+            list-style-type: disc;
+            padding-left: 1.4rem;
+            margin: 0.35rem 0;
+        }
+        #note-body-editor ol {
+            list-style-type: decimal;
+            padding-left: 1.4rem;
+            margin: 0.35rem 0;
+        }
+        #note-body-editor table th,
+        #note-body-editor table td {
+            min-width: 72px;
+        }
+        .checklist-row input[type="checkbox"]:checked + span,
+        .checklist-row[data-checked="true"] .checklist-text {
+            text-decoration: line-through;
+            opacity: 0.58;
+        }
+        .checklist-row[data-checked="true"] .checklist-circle {
+            background-color: #FF9F0A;
+            border-color: #FF9F0A;
+            color: #FFFFFF;
+        }
+
+        /* Clean multi-page PDF export regardless of dark mode */
+        @media print {
+            @page { margin: 18mm 16mm; }
+            html, body {
+                height: auto !important;
+                width: 100% !important;
+                overflow: visible !important;
+                display: block !important;
+                background: #FFFFFF !important;
+                color: #1D1D1F !important;
+            }
+            #sidebar,
+            #notes-list-pane,
+            #editor-toolbar,
+            #note-stats,
+            #trash-banner,
+            #toast,
+            #image-context-menu,
+            .table-actions,
+            .audio-remove-btn,
+            [id$="-modal"] {
+                display: none !important;
+            }
+            body.print-branding-enabled #print-branding {
+                display: block !important;
+                text-align: right;
+                font-size: 9px;
+                font-weight: 700;
+                letter-spacing: 0.22em;
+                color: rgba(29, 29, 31, 0.45) !important;
+                margin-top: 24px;
+            }
+            main#editor-container,
+            #editor-pane-content,
+            #note-capture-area {
+                display: block !important;
+                position: static !important;
+                height: auto !important;
+                max-height: none !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                overflow: visible !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                background: #FFFFFF !important;
+                color: #1D1D1F !important;
+            }
+            #note-title-input {
+                color: #111111 !important;
+                width: 100% !important;
+            }
+            #note-date {
+                color: #666666 !important;
+            }
+            #note-body-editor,
+            #note-body-editor h1,
+            #note-body-editor h2,
+            #note-body-editor p,
+            #note-body-editor li,
+            #note-body-editor div,
+            #note-body-editor td,
+            #note-body-editor th {
+                color: #1D1D1F !important;
+            }
+        }
+    </style>
+</head>
+<body class="h-screen w-screen overflow-hidden font-sans bg-notez-bgLight dark:bg-notez-bgDark text-notez-textLight dark:text-notez-textDark flex antialiased">
+
+    <!-- 1. SIDEBAR -->
+    <aside id="sidebar" class="w-64 border-r border-notez-borderLight dark:border-notez-borderDark glass-sidebar flex flex-col justify-between select-none z-10 shrink-0">
+        <div class="p-4 flex flex-col h-full">
+            <div class="flex items-center justify-between mb-4 px-1">
+                <span class="text-xs font-bold tracking-wider text-notez-subtextLight dark:text-notez-subtextDark uppercase">Notez</span>
+                <div class="flex items-center space-x-1">
+                    <button type="button" id="theme-toggle-btn" onclick="toggleDarkMode()" title="Toggle Light / Dark Mode" class="bg-transparent p-1.5 rounded-lg text-notez-subtextLight dark:text-notez-subtextDark hover:text-notez-amber hover:bg-black/5 dark:hover:bg-white/10 transition">
+                        <span id="dark-mode-icon-wrap" class="flex items-center"><i data-lucide="moon" class="w-4 h-4"></i></span>
+                    </button>
+                    <button type="button" id="about-open-btn" onclick="openAboutModal()" title="Settings &amp; About" class="bg-transparent p-1.5 rounded-lg text-notez-subtextLight dark:text-notez-subtextDark hover:text-notez-amber hover:bg-black/5 dark:hover:bg-white/10 transition">
+                        <i data-lucide="settings" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex-1 overflow-y-auto space-y-4 pr-1">
+                <div>
+                    <div class="text-[10px] font-bold text-notez-subtextLight dark:text-notez-subtextDark px-3 py-1 uppercase tracking-wider">Overview</div>
+                    <div class="space-y-0.5 mt-1">
+                        <div onclick="filterFolder('all')" id="folder-all" class="flex items-center justify-between px-3 py-1.5 rounded-lg text-sm cursor-pointer bg-notez-amber text-white font-medium shadow-sm note-transition">
+                            <div class="flex items-center space-x-2.5">
+                                <i data-lucide="folder" class="w-4 h-4"></i>
+                                <span>All Notes</span>
+                            </div>
+                            <span id="count-all" class="text-xs opacity-90">0</span>
+                        </div>
+
+                        <div onclick="filterFolder('quick')" id="folder-quick" class="flex items-center justify-between px-3 py-1.5 rounded-lg text-sm cursor-pointer hover:bg-black/5 dark:hover:bg-white/10 note-transition">
+                            <div class="flex items-center space-x-2.5">
+                                <i data-lucide="zap" class="w-4 h-4 text-notez-amber"></i>
+                                <span>Quick Notes</span>
+                            </div>
+                            <span id="count-quick" class="text-xs text-notez-subtextLight dark:text-notez-subtextDark">0</span>
+                        </div>
+
+                        <div onclick="filterFolder('trash')" id="folder-trash" class="flex items-center justify-between px-3 py-1.5 rounded-lg text-sm cursor-pointer hover:bg-black/5 dark:hover:bg-white/10 note-transition">
+                            <div class="flex items-center space-x-2.5">
+                                <i data-lucide="trash-2" class="w-4 h-4 text-notez-amber"></i>
+                                <span>Recently Deleted</span>
+                            </div>
+                            <span id="count-trash" class="text-xs text-notez-subtextLight dark:text-notez-subtextDark">0</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="text-[10px] font-bold text-notez-subtextLight dark:text-notez-subtextDark px-3 py-1 uppercase tracking-wider flex justify-between items-center">
+                        <span>Folders</span>
+                        <button type="button" onclick="openFolderModal()" title="New Folder" class="bg-transparent hover:bg-black/5 dark:hover:bg-white/10 hover:text-notez-amber text-notez-subtextLight dark:text-notez-subtextDark rounded-md transition font-bold text-base leading-none px-1.5 py-0.5">+</button>
+                    </div>
+                    <div id="folders-list" class="space-y-0.5 mt-1"></div>
+                </div>
+
+                <div>
+                    <div class="text-[10px] font-bold text-notez-subtextLight dark:text-notez-subtextDark px-3 py-1 uppercase tracking-wider">Tags</div>
+                    <div id="tags-list" class="flex flex-wrap gap-1.5 px-3 pt-1"></div>
+                </div>
+            </div>
+
+            <div class="pt-4 border-t border-notez-borderLight dark:border-notez-borderDark">
+                <button type="button" id="new-note-btn" onclick="createNewNote()" class="w-full flex items-center justify-center space-x-2 bg-notez-amber text-white px-4 py-2.5 rounded-xl font-semibold text-xs hover:bg-notez-amberHover transition shadow-sm">
+                    <i data-lucide="square-pen" class="w-4 h-4"></i>
+                    <span>New Note</span>
+                </button>
+            </div>
+        </div>
+    </aside>
+
+    <!-- 2. NOTES LIST PANE -->
+    <section id="notes-list-pane" class="w-80 border-r border-notez-borderLight dark:border-notez-borderDark glass-list flex flex-col select-none z-0 shrink-0">
+        <div class="p-4 border-b border-notez-borderLight dark:border-notez-borderDark space-y-3">
+            <div class="flex items-center justify-between">
+                <h1 id="current-folder-title" class="text-xl font-bold tracking-tight truncate pr-2">All Notes</h1>
+                <div class="flex items-center space-x-2 shrink-0">
+                    <button onclick="toggleViewMode()" id="view-mode-btn" title="Toggle Gallery/List View" class="p-1.5 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg text-notez-subtextLight dark:text-notez-subtextDark note-transition">
+                        <i data-lucide="layout-grid" class="w-4 h-4"></i>
+                    </button>
+                    <span id="total-notes-count" class="text-xs text-notez-subtextLight dark:text-notez-subtextDark font-medium">0 notes</span>
+                </div>
+            </div>
+            <div class="relative">
+                <i data-lucide="search" class="absolute left-3 top-2.5 w-4 h-4 text-notez-subtextLight dark:text-notez-subtextDark"></i>
+                <input type="text" id="search-input" oninput="handleSearch()" placeholder="Search notes..." class="w-full pl-9 pr-4 py-1.5 bg-black/5 dark:bg-white/10 rounded-lg text-sm text-notez-textLight dark:text-notez-textDark placeholder-notez-subtextLight/70 dark:placeholder-notez-subtextDark/70 focus:outline-none focus:ring-2 focus:ring-notez-amber/50 note-transition">
+            </div>
+        </div>
+
+        <div id="notes-list" class="flex-1 overflow-y-auto divide-y divide-notez-borderLight/40 dark:divide-notez-borderDark/40"></div>
+    </section>
+
+    <!-- 3. RIGHT EDITOR PANE -->
+    <main id="editor-container" class="flex-1 flex flex-col bg-notez-bgLight dark:bg-notez-bgDark relative min-w-0">
+        <!-- Editor Toolbar -->
+        <header id="editor-toolbar" class="h-14 border-b border-notez-borderLight dark:border-notez-borderDark px-5 flex items-center justify-between select-none bg-white/80 dark:bg-black backdrop-blur-md z-20 shrink-0">
+            <div id="format-controls" class="flex items-center space-x-0.5 py-1">
+                <button id="btn-h1" onmousedown="event.preventDefault()" onclick="toggleHeading('h1')" title="Heading 1" class="toolbar-btn px-2 py-1.5 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg text-notez-subtextLight dark:text-notez-subtextDark hover:text-notez-textLight dark:hover:text-white transition text-xs font-bold">H1</button>
+                <button id="btn-h2" onmousedown="event.preventDefault()" onclick="toggleHeading('h2')" title="Heading 2" class="toolbar-btn px-2 py-1.5 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg text-notez-subtextLight dark:text-notez-subtextDark hover:text-notez-textLight dark:hover:text-white transition text-xs font-bold">H2</button>
+                <div class="h-4 w-[1px] bg-notez-borderLight dark:bg-notez-borderDark mx-1.5"></div>
+                <button id="btn-bold" onmousedown="event.preventDefault()" onclick="formatText('bold')" title="Bold (Ctrl+B)" class="toolbar-btn p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg text-notez-subtextLight dark:text-notez-subtextDark hover:text-notez-textLight dark:hover:text-white transition"><i data-lucide="bold" class="w-4 h-4"></i></button>
+                <button id="btn-italic" onmousedown="event.preventDefault()" onclick="formatText('italic')" title="Italic (Ctrl+I)" class="toolbar-btn p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg text-notez-subtextLight dark:text-notez-subtextDark hover:text-notez-textLight dark:hover:text-white transition"><i data-lucide="italic" class="w-4 h-4"></i></button>
+                <button id="btn-underline" onmousedown="event.preventDefault()" onclick="formatText('underline')" title="Underline (Ctrl+U)" class="toolbar-btn p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg text-notez-subtextLight dark:text-notez-subtextDark hover:text-notez-textLight dark:hover:text-white transition"><i data-lucide="underline" class="w-4 h-4"></i></button>
+                <button id="btn-color" onmousedown="saveEditorSelection(); event.preventDefault()" onclick="openColorModal()" title="Text Color" class="toolbar-btn p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg text-notez-subtextLight dark:text-notez-subtextDark hover:text-notez-textLight dark:hover:text-white transition"><i data-lucide="palette" class="w-4 h-4"></i></button>
+                <button id="btn-strike" onmousedown="event.preventDefault()" onclick="formatText('strikeThrough')" title="Strikethrough" class="toolbar-btn p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg text-notez-subtextLight dark:text-notez-subtextDark hover:text-notez-textLight dark:hover:text-white transition"><i data-lucide="strikethrough" class="w-4 h-4"></i></button>
+                <div class="h-4 w-[1px] bg-notez-borderLight dark:bg-notez-borderDark mx-1.5"></div>
+                <button onmousedown="saveEditorSelection(); event.preventDefault()" onclick="insertChecklist()" title="Interactive Checklist" class="toolbar-btn p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg text-notez-subtextLight dark:text-notez-subtextDark hover:text-notez-textLight dark:hover:text-white transition"><i data-lucide="check-circle-2" class="w-4 h-4"></i></button>
+                <button onmousedown="saveEditorSelection(); event.preventDefault()" onclick="insertTable()" title="Insert Table" class="toolbar-btn p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg text-notez-subtextLight dark:text-notez-subtextDark hover:text-notez-textLight dark:hover:text-white transition"><i data-lucide="table" class="w-4 h-4"></i></button>
+                <button onmousedown="saveEditorSelection(); event.preventDefault()" onclick="insertDivider()" title="Horizontal Divider" class="toolbar-btn p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg text-notez-subtextLight dark:text-notez-subtextDark hover:text-notez-textLight dark:hover:text-white transition"><i data-lucide="minus" class="w-4 h-4"></i></button>
+                <button onmousedown="saveEditorSelection(); event.preventDefault()" onclick="openImagePicker()" title="Add Image" class="toolbar-btn p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg text-notez-subtextLight dark:text-notez-subtextDark hover:text-notez-textLight dark:hover:text-white transition"><i data-lucide="image" class="w-4 h-4"></i></button>
+                <input type="file" id="image-file-input" accept="image/*" multiple class="hidden" onchange="handleImageFiles(this.files)">
+                <button onmousedown="saveEditorSelection(); event.preventDefault()" onclick="openDrawingCanvas()" title="Drawing Canvas" class="toolbar-btn p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg text-notez-subtextLight dark:text-notez-subtextDark hover:text-notez-textLight dark:hover:text-white transition"><i data-lucide="pen-tool" class="w-4 h-4"></i></button>
+                <button onmousedown="saveEditorSelection(); event.preventDefault()" onclick="openAudioModal()" title="Record Audio Note" class="toolbar-btn p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg text-notez-subtextLight dark:text-notez-subtextDark hover:text-notez-textLight dark:hover:text-white transition"><i data-lucide="mic" class="w-4 h-4"></i></button>
+            </div>
+
+            <div class="flex items-center space-x-1.5 shrink-0">
+                <!-- Custom Styled Folder Dropdown -->
+                <div class="relative" id="folder-picker-wrapper">
+                    <button type="button" id="folder-picker-btn" onclick="toggleFolderDropdown(event)" title="Move to Folder" class="flex items-center space-x-1.5 text-xs bg-black/5 dark:bg-white/10 border border-notez-borderLight dark:border-notez-borderDark rounded-xl px-3 py-1.5 font-medium hover:bg-black/10 dark:hover:bg-white/15 transition text-notez-textLight dark:text-notez-textDark">
+                        <i data-lucide="folder" class="w-3.5 h-3.5 text-notez-amber"></i>
+                        <span id="folder-picker-label" class="max-w-[120px] truncate">Personal</span>
+                        <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-notez-subtextLight dark:text-notez-subtextDark"></i>
+                    </button>
+                    <div id="folder-picker-menu" class="hidden absolute right-0 mt-2 w-56 p-1.5 rounded-2xl border border-notez-borderLight dark:border-white/15 shadow-2xl z-50 backdrop-blur-xl">
+                        <!-- Dynamically populated -->
+                    </div>
+                </div>
+
+                <button onclick="togglePinCurrentNote()" id="pin-btn" title="Pin Note" class="p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg text-notez-subtextLight dark:text-notez-subtextDark transition"><i data-lucide="pin" class="w-4 h-4"></i></button>
+                <button onclick="toggleLockCurrentNote()" id="lock-btn" title="Lock Note" class="p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg text-notez-subtextLight dark:text-notez-subtextDark transition"><i data-lucide="lock" class="w-4 h-4"></i></button>
+                <button onclick="openExportModal()" id="export-btn" title="Export Note" class="p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg text-notez-subtextLight dark:text-notez-subtextDark transition"><i data-lucide="download" class="w-4 h-4"></i></button>
+                <button onclick="deleteCurrentNote()" id="delete-btn" title="Delete Note" class="p-2 hover:bg-red-500/10 rounded-lg text-notez-subtextLight dark:text-notez-subtextDark hover:text-red-500 transition"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+            </div>
+        </header>
+
+        <!-- Editor Content Area / Empty State Wrapper -->
+        <div id="editor-pane-content" class="flex-1 flex flex-col overflow-y-auto bg-notez-bgLight dark:bg-notez-bgDark"></div>
+    </main>
+
+    <!-- TOAST -->
+    <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full text-xs font-medium shadow-xl border border-notez-borderLight dark:border-notez-borderDark bg-white/95 dark:bg-[#1C1C1E]/95 text-notez-textLight dark:text-notez-textDark backdrop-blur-md hidden z-50 pointer-events-none"></div>
+
+    <!-- MODALS -->
+
+    <!-- Color Picker Modal -->
+    <div id="color-modal" class="fixed inset-0 bg-black/60 backdrop-blur-md hidden z-50 flex items-center justify-center note-transition">
+        <div class="bg-white dark:bg-notez-cardDark p-6 rounded-2xl shadow-2xl w-[360px] flex flex-col space-y-4 border border-notez-borderLight dark:border-notez-borderDark">
+            <div class="flex justify-between items-center">
+                <h3 class="font-bold text-lg flex items-center space-x-2 text-notez-textLight dark:text-notez-textDark"><i data-lucide="palette" class="w-5 h-5 text-notez-amber"></i><span>Text Color</span></h3>
+                <button onclick="closeColorModal()" class="p-1 rounded-lg hover:bg-black/10 dark:hover:bg-white/10 transition text-notez-subtextLight dark:text-notez-subtextDark"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <p class="text-xs text-notez-subtextLight dark:text-notez-subtextDark">Apply color to the selected text:</p>
+            <div class="grid grid-cols-5 gap-3 py-1">
+                <button onclick="applyTextColor('default')" class="w-12 h-12 rounded-xl bg-gradient-to-br from-[#1D1D1F] via-zinc-500 to-[#F5F5F7] border border-notez-borderLight dark:border-notez-borderDark hover:scale-105 transition shadow-sm flex items-center justify-center text-[10px] font-bold text-white" title="Auto (Adapts to Light/Dark)">Auto</button>
+                <button onclick="applyTextColor('#8E8E93')" class="w-12 h-12 rounded-xl bg-[#8E8E93] hover:scale-105 transition shadow-sm" title="Gray"></button>
+                <button onclick="applyTextColor('#FF9F0A')" class="w-12 h-12 rounded-xl bg-[#FF9F0A] hover:scale-105 transition shadow-sm" title="Amber"></button>
+                <button onclick="applyTextColor('#34C759')" class="w-12 h-12 rounded-xl bg-[#34C759] hover:scale-105 transition shadow-sm" title="Green"></button>
+                <button onclick="applyTextColor('#007AFF')" class="w-12 h-12 rounded-xl bg-[#007AFF] hover:scale-105 transition shadow-sm" title="Blue"></button>
+                <button onclick="applyTextColor('#AF52DE')" class="w-12 h-12 rounded-xl bg-[#AF52DE] hover:scale-105 transition shadow-sm" title="Purple"></button>
+                <button onclick="applyTextColor('#FF3B30')" class="w-12 h-12 rounded-xl bg-[#FF3B30] hover:scale-105 transition shadow-sm" title="Red"></button>
+                <button onclick="applyTextColor('#FF2D55')" class="w-12 h-12 rounded-xl bg-[#FF2D55] hover:scale-105 transition shadow-sm" title="Pink"></button>
+                <button onclick="applyTextColor('#FFCC00')" class="w-12 h-12 rounded-xl bg-[#FFCC00] hover:scale-105 transition shadow-sm" title="Yellow"></button>
+                <button onclick="applyTextColor('#5856D6')" class="w-12 h-12 rounded-xl bg-[#5856D6] hover:scale-105 transition shadow-sm" title="Indigo"></button>
+            </div>
+            <div class="flex items-center justify-between pt-2 border-t border-notez-borderLight dark:border-notez-borderDark">
+                <label class="flex items-center space-x-2 text-xs text-notez-subtextLight dark:text-notez-subtextDark cursor-pointer">
+                    <span>Custom:</span>
+                    <input type="color" id="custom-color-input" value="#FF9F0A" class="w-7 h-7 rounded-lg border border-notez-borderLight dark:border-notez-borderDark bg-transparent cursor-pointer">
+                </label>
+                <div class="flex space-x-2">
+                    <button onclick="closeColorModal()" class="px-3.5 py-2 text-xs bg-black/5 dark:bg-white/10 rounded-xl font-semibold hover:bg-black/10 dark:hover:bg-white/15 transition">Cancel</button>
+                    <button onclick="applyTextColor(document.getElementById('custom-color-input').value)" class="px-3.5 py-2 text-xs bg-notez-amber text-white rounded-xl font-semibold hover:bg-notez-amberHover transition">Apply Custom</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Drawing Modal -->
+    <div id="drawing-modal" class="fixed inset-0 bg-black/80 backdrop-blur-xl hidden z-50 flex items-center justify-center note-transition">
+        <div class="bg-white dark:bg-[#121212] p-6 rounded-3xl shadow-2xl w-[600px] flex flex-col space-y-4 border border-notez-borderLight dark:border-notez-borderDark">
+            <div class="flex justify-between items-center">
+                <h3 class="font-bold text-lg text-notez-textLight dark:text-notez-textDark">Drawing Canvas</h3>
+                <button onclick="closeDrawingCanvas()" class="p-2 rounded-full hover:bg-black/10 dark:hover:bg-white/10 transition text-notez-subtextLight dark:text-notez-subtextDark"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="flex items-center space-x-2">
+                <button onclick="setDrawColor('#1D1D1F')" class="w-6 h-6 rounded-full bg-[#1D1D1F] border-2 border-gray-300" title="Black"></button>
+                <button onclick="setDrawColor('#FF9F0A')" class="w-6 h-6 rounded-full bg-[#FF9F0A]" title="Amber"></button>
+                <button onclick="setDrawColor('#007AFF')" class="w-6 h-6 rounded-full bg-[#007AFF]" title="Blue"></button>
+                <button onclick="setDrawColor('#FF3B30')" class="w-6 h-6 rounded-full bg-[#FF3B30]" title="Red"></button>
+                <button onclick="setDrawColor('#34C759')" class="w-6 h-6 rounded-full bg-[#34C759]" title="Green"></button>
+            </div>
+            <canvas id="sketch-canvas" width="550" height="340" class="border border-notez-borderLight dark:border-notez-borderDark rounded-xl bg-white cursor-crosshair shadow-inner"></canvas>
+            <div class="flex justify-between items-center pt-2">
+                <button onclick="clearCanvas()" class="btn-ui bg-red-500/10 text-red-500 hover:bg-red-500/20">Clear Canvas</button>
+                <div class="flex space-x-2">
+                    <button onclick="closeDrawingCanvas()" class="btn-ui bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15">Cancel</button>
+                    <button onclick="saveDrawing()" class="btn-ui bg-notez-amber text-white hover:bg-notez-amberHover">Insert</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Folder Modal -->
+    <div id="folder-modal" class="fixed inset-0 bg-black/80 backdrop-blur-xl hidden z-50 flex items-center justify-center note-transition">
+        <div class="bg-white dark:bg-[#121212] p-6 rounded-3xl shadow-2xl w-[400px] flex flex-col space-y-4 border border-notez-borderLight dark:border-notez-borderDark">
+            <div class="flex justify-between items-center">
+                <h3 class="font-bold text-lg text-notez-textLight dark:text-notez-textDark">New Folder</h3>
+                <button onclick="closeFolderModal()" class="p-2 rounded-full hover:bg-black/10 dark:hover:bg-white/10 transition text-notez-subtextLight dark:text-notez-subtextDark"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <input type="text" id="new-folder-name-input" onkeydown="if(event.key==='Enter') confirmCreateFolder()" placeholder="Folder Name" class="w-full px-4 py-3 bg-black/5 dark:bg-white/10 rounded-xl text-sm text-notez-textLight dark:text-notez-textDark focus:outline-none focus:ring-2 focus:ring-notez-amber/50 font-medium">
+            <div class="flex justify-end space-x-2 pt-2">
+                <button onclick="closeFolderModal()" class="btn-ui bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15">Cancel</button>
+                <button onclick="confirmCreateFolder()" class="btn-ui bg-notez-amber text-white hover:bg-notez-amberHover">Create</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Password / Blink Lock Modal -->
+    <div id="unlock-modal" class="fixed inset-0 bg-black/60 backdrop-blur-md hidden z-50 flex items-center justify-center note-transition">
+        <div class="bg-white dark:bg-notez-cardDark p-6 rounded-2xl shadow-2xl w-[400px] flex flex-col space-y-4 border border-notez-borderLight dark:border-notez-borderDark">
+            <div class="flex justify-between items-center">
+                <h3 id="unlock-modal-title" class="font-bold text-lg flex items-center space-x-2 text-notez-textLight dark:text-notez-textDark"><i data-lucide="lock" class="w-5 h-5 text-notez-amber"></i><span>Unlock Note</span></h3>
+                <button onclick="closeUnlockModal()" class="p-1 rounded-lg hover:bg-black/10 dark:hover:bg-white/10 transition text-notez-subtextLight dark:text-notez-subtextDark"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <p id="unlock-modal-desc" class="text-xs text-notez-subtextLight dark:text-notez-subtextDark">This note is locked. Enter password to view.</p>
+
+            <div id="password-lock-section" class="space-y-3">
+                <input type="password" id="note-password-input" onkeydown="if(event.key==='Enter') confirmUnlockNote()" placeholder="Password" class="w-full px-3 py-2 bg-black/5 dark:bg-white/10 rounded-xl text-sm text-notez-textLight dark:text-notez-textDark focus:outline-none focus:ring-2 focus:ring-notez-amber/50 font-medium">
+            </div>
+
+            <p id="unlock-error" class="text-xs text-red-500 hidden font-medium"></p>
+
+            <div class="flex justify-between items-center pt-1">
+                <button id="remove-lock-btn" onclick="removeCurrentNoteLock()" class="text-xs text-red-500 hover:underline hidden">Remove Lock</button>
+                <div class="flex space-x-2 ml-auto">
+                    <button onclick="closeUnlockModal()" class="px-4 py-2 text-xs bg-black/5 dark:bg-white/10 rounded-xl font-semibold hover:bg-black/10 dark:hover:bg-white/15 transition">Cancel</button>
+                    <button id="unlock-modal-btn" onclick="confirmUnlockNote()" class="px-4 py-2 text-xs bg-notez-amber text-white rounded-xl font-semibold hover:bg-notez-amberHover transition shadow-sm">Unlock</button>
+                </div>
+            </div>
+
+            <!-- Blink Face ID option (auto-shown when Blink is detected on laptop) -->
+            <div id="blink-lock-section" class="hidden pt-3 border-t border-notez-borderLight dark:border-notez-borderDark space-y-2.5">
+                <div id="blink-divider-label" class="text-[10px] uppercase tracking-wider font-bold text-center text-notez-subtextLight dark:text-notez-subtextDark">or unlock with Face ID</div>
+                <button type="button" id="blink-action-btn" onclick="triggerBlinkLockAction()" class="w-full flex items-center justify-center space-x-2 px-4 py-2.5 text-xs font-semibold rounded-xl bg-black/5 dark:bg-white/10 border border-notez-amber/40 text-notez-textLight dark:text-notez-textDark hover:bg-notez-amber/15 hover:border-notez-amber transition">
+                    <i data-lucide="scan-face" class="w-4 h-4 text-notez-amber"></i>
+                    <span id="blink-action-label">Lock with Blink</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Export Modal -->
+    <div id="export-modal" class="fixed inset-0 bg-black/60 backdrop-blur-md hidden z-50 flex items-center justify-center note-transition">
+        <div class="bg-white dark:bg-notez-cardDark p-6 rounded-2xl shadow-2xl w-[420px] flex flex-col space-y-4 border border-notez-borderLight dark:border-notez-borderDark">
+            <div class="flex justify-between items-center">
+                <h3 class="font-bold text-lg flex items-center space-x-2 text-notez-textLight dark:text-notez-textDark"><i data-lucide="download" class="w-5 h-5 text-notez-amber"></i><span>Export Note</span></h3>
+                <button onclick="closeExportModal()" class="p-1 rounded-lg hover:bg-black/10 dark:hover:bg-white/10 transition text-notez-subtextLight dark:text-notez-subtextDark"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <p class="text-xs text-notez-subtextLight dark:text-notez-subtextDark">Choose your preferred export format for this note:</p>
+            <div class="grid grid-cols-2 gap-3 pt-2">
+                <button onclick="exportAsPDF()" class="flex flex-col items-center justify-center p-4 bg-black/5 dark:bg-white/5 hover:bg-notez-amber/10 hover:border-notez-amber border border-notez-borderLight dark:border-notez-borderDark rounded-xl transition space-y-2 group">
+                    <i data-lucide="file-text" class="w-6 h-6 text-notez-amber"></i>
+                    <span class="text-xs font-bold group-hover:text-notez-amber">PDF Document</span>
+                </button>
+                <button onclick="exportAsPNG()" class="flex flex-col items-center justify-center p-4 bg-black/5 dark:bg-white/5 hover:bg-notez-amber/10 hover:border-notez-amber border border-notez-borderLight dark:border-notez-borderDark rounded-xl transition space-y-2 group">
+                    <i data-lucide="image" class="w-6 h-6 text-notez-amber"></i>
+                    <span class="text-xs font-bold group-hover:text-notez-amber">PNG Image</span>
+                </button>
+                <button onclick="exportAsJPEG()" class="flex flex-col items-center justify-center p-4 bg-black/5 dark:bg-white/5 hover:bg-notez-amber/10 hover:border-notez-amber border border-notez-borderLight dark:border-notez-borderDark rounded-xl transition space-y-2 group">
+                    <i data-lucide="camera" class="w-6 h-6 text-notez-amber"></i>
+                    <span class="text-xs font-bold group-hover:text-notez-amber">JPEG Image</span>
+                </button>
+                <button onclick="exportNoteMarkdown()" class="flex flex-col items-center justify-center p-4 bg-black/5 dark:bg-white/5 hover:bg-notez-amber/10 hover:border-notez-amber border border-notez-borderLight dark:border-notez-borderDark rounded-xl transition space-y-2 group">
+                    <i data-lucide="code" class="w-6 h-6 text-notez-amber"></i>
+                    <span class="text-xs font-bold group-hover:text-notez-amber">Markdown</span>
+                </button>
+            </div>
+            <div class="flex justify-end pt-2">
+                <button onclick="closeExportModal()" class="px-4 py-2 text-xs bg-black/5 dark:bg-white/10 rounded-xl font-semibold hover:bg-black/10 dark:hover:bg-white/15 transition">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Real Audio Recorder Modal -->
+    <div id="audio-modal" class="fixed inset-0 bg-black/60 backdrop-blur-md hidden z-50 flex items-center justify-center note-transition">
+        <div class="bg-white dark:bg-notez-cardDark p-6 rounded-2xl shadow-2xl w-[420px] flex flex-col space-y-4 border border-notez-borderLight dark:border-notez-borderDark text-center">
+            <div class="flex justify-between items-center">
+                <h3 class="font-bold text-lg flex items-center space-x-2 text-notez-textLight dark:text-notez-textDark"><i data-lucide="mic" class="w-5 h-5 text-notez-amber"></i><span>Voice Recording</span></h3>
+                <button onclick="closeAudioModal()" class="p-1 rounded-lg hover:bg-black/10 dark:hover:bg-white/10 transition text-notez-subtextLight dark:text-notez-subtextDark"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+
+            <div class="py-4 flex flex-col items-center justify-center space-y-3">
+                <div id="audio-mic-ring" class="w-16 h-16 rounded-full bg-red-500/15 flex items-center justify-center">
+                    <i data-lucide="mic" class="w-7 h-7 text-red-500"></i>
+                </div>
+                <p id="audio-status-text" class="text-xs text-notez-subtextLight dark:text-notez-subtextDark font-medium">Requesting microphone...</p>
+                <div id="audio-timer" class="text-2xl font-mono font-bold text-notez-amber">00:00</div>
+                <canvas id="audio-waveform" width="340" height="44" class="rounded-lg bg-black/5 dark:bg-white/5"></canvas>
+                <audio id="audio-preview-player" controls class="w-full hidden mt-1"></audio>
+            </div>
+
+            <div class="flex justify-center space-x-2 pt-1">
+                <button onclick="closeAudioModal()" class="px-3.5 py-2 text-xs bg-black/5 dark:bg-white/10 rounded-xl font-semibold hover:bg-black/10 dark:hover:bg-white/15 transition">Cancel</button>
+                <button id="audio-stop-btn" onclick="stopAudioRecording()" class="px-3.5 py-2 text-xs bg-red-500/15 text-red-500 rounded-xl font-semibold hover:bg-red-500/25 transition hidden">Stop</button>
+                <button id="audio-rerecord-btn" onclick="startAudioRecording()" class="px-3.5 py-2 text-xs bg-black/5 dark:bg-white/10 rounded-xl font-semibold hover:bg-black/10 dark:hover:bg-white/15 transition hidden">Re-record</button>
+                <button id="audio-insert-btn" onclick="saveAudioNote()" class="px-4 py-2 text-xs bg-notez-amber text-white rounded-xl font-semibold hover:bg-notez-amberHover transition shadow-sm disabled:opacity-40" disabled>Insert Recording</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings, About & Other Apps Modal -->
+    <div id="about-modal" class="fixed inset-0 bg-black/60 backdrop-blur-md hidden z-50 flex items-center justify-center note-transition">
+        <div class="bg-white dark:bg-notez-cardDark p-6 rounded-2xl shadow-2xl w-[460px] flex flex-col space-y-4 border border-notez-borderLight dark:border-notez-borderDark max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-start">
+                <div class="flex items-center space-x-3">
+                    <img src="assets/notez.png" alt="Notez" class="w-11 h-11 rounded-xl shadow-sm shrink-0">
+                    <div>
+                        <h3 class="font-bold text-lg leading-tight text-notez-textLight dark:text-notez-textDark">Notez</h3>
+                        <p id="app-build-label" class="text-xs text-notez-subtextLight dark:text-notez-subtextDark font-medium">Version 1.0.0 · Build 2026.12.09 · Works with @Blink</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeAboutModal()" class="p-1 rounded-lg hover:bg-black/10 dark:hover:bg-white/10 transition text-notez-subtextLight dark:text-notez-subtextDark"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+
+            <!-- Settings -->
+            <div class="space-y-3">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-notez-subtextLight dark:text-notez-subtextDark">Settings</div>
+
+                <div class="p-3.5 rounded-2xl bg-black/5 dark:bg-white/5 border border-notez-borderLight dark:border-notez-borderDark space-y-3">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <div class="text-xs font-semibold text-notez-textLight dark:text-notez-textDark">Theme</div>
+                            <div class="text-[11px] text-notez-subtextLight dark:text-notez-subtextDark">Switch between Light and OLED Black</div>
+                        </div>
+                        <button type="button" onclick="toggleDarkMode()" class="px-3 py-1.5 text-xs font-semibold rounded-xl bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15 transition text-notez-textLight dark:text-notez-textDark">
+                            <span id="dark-mode-label">Light Mode</span>
+                        </button>
+                    </div>
+
+                    <div class="border-t border-notez-borderLight dark:border-notez-borderDark pt-3 space-y-1.5">
+                        <div class="text-xs font-semibold text-notez-textLight dark:text-notez-textDark">Default Export Folder</div>
+                        <div class="text-[11px] text-notez-subtextLight dark:text-notez-subtextDark">Save PNG, JPEG, PDF &amp; Markdown here automatically without asking each time.</div>
+                        <div class="flex items-center space-x-1.5 pt-1">
+                            <input type="text" id="export-dir-input" onchange="saveManualExportFolder()" placeholder="Ask every time (default)" class="flex-1 px-3 py-1.5 bg-white dark:bg-black/40 border border-notez-borderLight dark:border-notez-borderDark rounded-xl text-xs text-notez-textLight dark:text-notez-textDark focus:outline-none focus:ring-2 focus:ring-notez-amber/50">
+                            <button type="button" onclick="chooseExportFolder()" class="px-3 py-1.5 text-xs font-semibold rounded-xl bg-notez-amber text-white hover:bg-notez-amberHover transition shrink-0">Browse</button>
+                            <button type="button" onclick="clearExportFolder()" title="Reset to Ask Every Time" class="px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15 transition shrink-0 text-notez-textLight dark:text-notez-textDark">Clear</button>
+                        </div>
+                    </div>
+
+                    <div class="border-t border-notez-borderLight dark:border-notez-borderDark pt-3 flex items-center justify-between">
+                        <div>
+                            <div class="text-xs font-semibold text-notez-textLight dark:text-notez-textDark">Export Branding</div>
+                            <div class="text-[11px] text-notez-subtextLight dark:text-notez-subtextDark">Show small "NOTEZ" mark at bottom-right of PDF &amp; images</div>
+                        </div>
+                        <button type="button" id="branding-toggle-btn" onclick="toggleExportBranding()" role="switch" aria-checked="true" class="w-10 h-6 rounded-full bg-notez-amber p-0.5 transition flex items-center justify-end shrink-0">
+                            <span id="branding-toggle-dot" class="w-5 h-5 rounded-full bg-white shadow-sm block"></span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Try Other Apps -->
+            <div class="space-y-2">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-notez-subtextLight dark:text-notez-subtextDark">Try Other Apps</div>
+                <div class="p-4 rounded-2xl bg-black/5 dark:bg-white/5 border border-notez-borderLight dark:border-notez-borderDark space-y-3">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <div class="font-bold text-sm text-notez-textLight dark:text-notez-textDark">Blink — Face Unlock</div>
+                            <div class="text-xs text-notez-subtextLight dark:text-notez-subtextDark mt-0.5">Offline Face ID unlock, App Lock &amp; AES-256 vault for Linux &amp; Windows.</div>
+                        </div>
+                        <span class="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-notez-amber/15 text-notez-amber shrink-0 ml-2">Face ID</span>
+                    </div>
+                    <div class="flex items-center space-x-2 pt-1">
+                        <a href="https://blink-faceunlock.vercel.app" class="flex-1 text-center px-3 py-2 text-xs font-semibold rounded-xl bg-notez-amber text-white hover:bg-notez-amberHover transition shadow-sm">Visit Blink Website</a>
+                        <a href="https://github.com/realsamay/Blink-Faceunlock" class="px-3 py-2 text-xs font-semibold rounded-xl bg-black/5 dark:bg-white/10 text-notez-textLight dark:text-notez-textDark hover:bg-black/10 dark:hover:bg-white/15 transition">GitHub Repo</a>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex justify-end">
+                <button type="button" onclick="closeAboutModal()" class="px-4 py-2 text-xs bg-black/5 dark:bg-white/10 rounded-xl font-semibold hover:bg-black/10 dark:hover:bg-white/15 transition text-notez-textLight dark:text-notez-textDark">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Image Right-Click Context Popup -->
+    <div id="image-context-menu" class="hidden fixed w-60 p-2 rounded-2xl border border-notez-borderLight dark:border-white/15 shadow-2xl z-50 backdrop-blur-xl space-y-2 select-none">
+        <div class="flex items-center justify-between px-2 pt-0.5">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-notez-subtextLight dark:text-notez-subtextDark">Image Size</span>
+            <span id="img-size-badge" class="text-[11px] font-mono font-semibold text-notez-amber">100%</span>
+        </div>
+        <div class="grid grid-cols-4 gap-1 px-1">
+            <button type="button" onclick="resizeContextImage(25)" class="bg-black/5 dark:bg-white/10 hover:bg-notez-amber/15 hover:text-notez-amber rounded-lg py-1 text-[11px] font-semibold text-notez-textLight dark:text-notez-textDark transition">25%</button>
+            <button type="button" onclick="resizeContextImage(50)" class="bg-black/5 dark:bg-white/10 hover:bg-notez-amber/15 hover:text-notez-amber rounded-lg py-1 text-[11px] font-semibold text-notez-textLight dark:text-notez-textDark transition">50%</button>
+            <button type="button" onclick="resizeContextImage(75)" class="bg-black/5 dark:bg-white/10 hover:bg-notez-amber/15 hover:text-notez-amber rounded-lg py-1 text-[11px] font-semibold text-notez-textLight dark:text-notez-textDark transition">75%</button>
+            <button type="button" onclick="resizeContextImage(100)" class="bg-black/5 dark:bg-white/10 hover:bg-notez-amber/15 hover:text-notez-amber rounded-lg py-1 text-[11px] font-semibold text-notez-textLight dark:text-notez-textDark transition">100%</button>
+        </div>
+        <div class="px-2">
+            <input type="range" id="img-size-slider" min="15" max="100" step="5" value="100" oninput="resizeContextImage(this.value, false)" class="w-full accent-[#FF9F0A] cursor-pointer">
+        </div>
+        <div class="border-t border-notez-borderLight dark:border-white/10 pt-1">
+            <button type="button" onclick="removeContextImage()" class="bg-transparent w-full px-2.5 py-2 rounded-xl text-left text-xs font-semibold text-red-500 hover:bg-red-500/10 flex items-center space-x-2 transition">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                <span>Remove Image</span>
+            </button>
+        </div>
+    </div>
+
+    <script>
+        let notes = JSON.parse(localStorage.getItem('notez_app_data')) || [
+            {
+                id: '1',
+                title: 'Welcome to Notez',
+                body: '<p><b>Hello!</b> Welcome to your Notez app.</p><p><br></p><p>Features included:</p><ul><li>True OLED black dark mode (#000000)</li><li>Clean Notes UI with smooth transitions</li><li>Interactive checklists &amp; tables with add row/col</li><li>Inline math calculator (try typing <code>45 * 18 =</code>)</li><li>Drawing canvas &amp; real voice recording</li><li>Export as PDF, PNG, JPEG, Markdown</li><li>Tags (#welcome #notes) and folders</li></ul>',
+                folder: 'Personal',
+                pinned: true,
+                locked: false,
+                trashed: false,
+                updatedAt: new Date().toISOString()
+            }
+        ];
+
+        let folders = JSON.parse(localStorage.getItem('notez_folders')) || ['Personal', 'Work & Projects', 'Ideas'];
+        let activeFolder = 'all';
+        let activeTag = null;
+        let activeNoteId = notes.length > 0 ? notes[0].id : null;
+        let searchQuery = '';
+        let isGalleryView = false;
+        let unlockingNoteId = null;
+        let modalMode = 'unlock';
+        let savedEditorRange = null;
+        let toastTimer = null;
+        let notezBridge = null;
+        let blinkInstalled = false;
+        let exportDir = '';
+        let exportBranding = localStorage.getItem('notez_export_branding') !== 'false';
+        let contextTargetImg = null;
+
+        function initNotezBridge() {
+            if (typeof QWebChannel === 'undefined' || !window.qt || !window.qt.webChannelTransport) return;
+            new QWebChannel(qt.webChannelTransport, (channel) => {
+                notezBridge = channel.objects.notezBridge;
+                if (notezBridge && notezBridge.getConfig) {
+                    notezBridge.getConfig((raw) => {
+                        try {
+                            const cfg = JSON.parse(raw || '{}');
+                            blinkInstalled = !!cfg.blinkInstalled;
+                            exportDir = cfg.exportDir || '';
+                            const dirInput = document.getElementById('export-dir-input');
+                            if (dirInput) dirInput.value = exportDir;
+                        } catch (e) {}
+                    });
+                }
+            });
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function showToast(msg, isError = false) {
+            const el = document.getElementById('toast');
+            if (!el) return;
+            el.textContent = msg;
+            el.className = `fixed bottom-5 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full text-xs font-medium shadow-xl border backdrop-blur-md z-50 pointer-events-none ${
+                isError
+                    ? 'bg-red-500/95 text-white border-red-400'
+                    : 'bg-white/95 dark:bg-[#1C1C1E]/95 text-notez-textLight dark:text-notez-textDark border-notez-borderLight dark:border-notez-borderDark'
+            }`;
+            el.classList.remove('hidden');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+        }
+        window.showToast = showToast;
+
+        function initIcons() {
+            if (window.lucide) lucide.createIcons();
+        }
+
+        // shortcut: base64 media & plaintext note.password live in localStorage (~5-10MB quota); upgrade to SQLite + attachment files + PBKDF2/AES-GCM for heavy media or strong encryption.
+        function saveNotesToStorage() {
+            try {
+                localStorage.setItem('notez_app_data', JSON.stringify(notes));
+                return true;
+            } catch (e) {
+                showToast('Storage full — could not save changes.', true);
+                return false;
+            }
+        }
+
+        function render() {
+            renderSidebarCounts();
+            renderOverviewHighlight();
+            renderFoldersList();
+            renderTags();
+            renderNotesList();
+            renderActiveNote();
+            initIcons();
+        }
+
+        function renderOverviewHighlight() {
+            const ids = [
+                ['folder-all', 'all'],
+                ['folder-quick', 'quick'],
+                ['folder-trash', 'trash']
+            ];
+            ids.forEach(([elId, key]) => {
+                const el = document.getElementById(elId);
+                if (!el) return;
+                const active = activeFolder === key && !activeTag;
+                el.className = active
+                    ? 'flex items-center justify-between px-3 py-1.5 rounded-lg text-sm cursor-pointer bg-notez-amber text-white font-medium shadow-sm note-transition'
+                    : 'flex items-center justify-between px-3 py-1.5 rounded-lg text-sm cursor-pointer hover:bg-black/5 dark:hover:bg-white/10 text-notez-textLight dark:text-notez-textDark note-transition';
+                const icon = el.querySelector('svg, i');
+                if (icon) icon.classList.toggle('text-white', active);
+                if (icon && key !== 'all') icon.classList.toggle('text-notez-amber', !active);
+            });
+        }
+
+        function renderSidebarCounts() {
+            document.getElementById('count-all').innerText = notes.filter(n => !n.trashed).length;
+            document.getElementById('count-quick').innerText = notes.filter(n => n.folder === 'quick' && !n.trashed).length;
+            document.getElementById('count-trash').innerText = notes.filter(n => n.trashed).length;
+            const count = filteredNotes().length;
+            document.getElementById('total-notes-count').innerText = `${count} ${count === 1 ? 'note' : 'notes'}`;
+        }
+
+        function renderFoldersList() {
+            const listEl = document.getElementById('folders-list');
+            listEl.innerHTML = '';
+            folders.forEach(f => {
+                const count = notes.filter(n => n.folder === f && !n.trashed).length;
+                const isSelected = activeFolder === f && !activeTag;
+                const row = document.createElement('div');
+                row.className = `flex items-center justify-between px-3 py-1.5 rounded-lg text-sm cursor-pointer note-transition ${
+                    isSelected
+                        ? 'bg-notez-amber text-white font-medium shadow-sm'
+                        : 'hover:bg-black/5 dark:hover:bg-white/10 text-notez-textLight dark:text-notez-textDark'
+                }`;
+                row.onclick = () => filterFolder(f);
+                row.innerHTML = `
+                    <div class="flex items-center space-x-2.5 min-w-0">
+                        <i data-lucide="folder" class="w-4 h-4 shrink-0 ${isSelected ? 'text-white' : 'text-notez-amber'}"></i>
+                        <span class="truncate">${escapeHtml(f)}</span>
+                    </div>
+                    <span class="text-xs opacity-80 shrink-0">${count}</span>
+                `;
+                listEl.appendChild(row);
+            });
+        }
+
+        function renderTags() {
+            const tagsListEl = document.getElementById('tags-list');
+            const allTags = new Set();
+            notes.forEach(n => {
+                if (n.trashed || n.locked) return;
+                const plain = n.body.replace(/<[^>]*>/g, ' ');
+                const matches = plain.match(/(?:^|\s)(#[a-zA-Z][a-zA-Z0-9_-]*)/g);
+                if (matches) matches.forEach(m => allTags.add(m.trim()));
+            });
+
+            if (allTags.size === 0) {
+                tagsListEl.innerHTML = `<span class="text-xs text-notez-subtextLight dark:text-notez-subtextDark px-1 py-1">No tags yet</span>`;
+                return;
+            }
+
+            tagsListEl.innerHTML = '';
+            allTags.forEach(tag => {
+                const isSelected = activeTag === tag;
+                const btn = document.createElement('button');
+                btn.className = `text-xs px-2.5 py-1 rounded-md note-transition ${
+                    isSelected
+                        ? 'bg-notez-amber text-white font-medium'
+                        : 'bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/20 text-notez-subtextLight dark:text-notez-subtextDark'
+                }`;
+                btn.textContent = tag;
+                btn.onclick = () => filterTag(tag);
+                tagsListEl.appendChild(btn);
+            });
+        }
+
+        function filteredNotes() {
+            const q = searchQuery.toLowerCase();
+            return notes.filter(n => {
+                if (activeFolder === 'trash') {
+                    if (!n.trashed) return false;
+                } else {
+                    if (n.trashed) return false;
+                    const matchesFolder = activeFolder === 'all' || n.folder === activeFolder;
+                    if (!matchesFolder) return false;
+                }
+                const plain = n.locked ? '' : n.body.replace(/<[^>]*>/g, ' ');
+                if (activeTag && !plain.includes(activeTag)) return false;
+                if (q && !n.title.toLowerCase().includes(q) && !plain.toLowerCase().includes(q)) return false;
+                return true;
+            }).sort((a, b) => {
+                if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+                return new Date(b.updatedAt) - new Date(a.updatedAt);
+            });
+        }
+
+        function renderNotesList() {
+            const listEl = document.getElementById('notes-list');
+            const items = filteredNotes();
+
+            if (items.length === 0) {
+                listEl.className = "flex-1 overflow-y-auto";
+                listEl.innerHTML = `<div class="p-8 text-center text-notez-subtextLight dark:text-notez-subtextDark text-sm">No notes found</div>`;
+                return;
+            }
+
+            if (isGalleryView) {
+                listEl.className = "flex-1 overflow-y-auto p-3 grid grid-cols-2 gap-2 content-start";
+                listEl.innerHTML = items.map(n => {
+                    const isActive = n.id === activeNoteId;
+                    const plainBody = n.locked ? 'Locked note' : n.body.replace(/<[^>]*>/g, ' ').trim();
+                    const bg = isActive
+                        ? 'bg-notez-amber text-white shadow-md'
+                        : 'bg-white dark:bg-notez-cardDark hover:bg-black/5 dark:hover:bg-white/5 text-notez-textLight dark:text-notez-textDark';
+                    return `
+                        <div data-note-id="${escapeHtml(n.id)}" onclick="selectNote('${escapeHtml(n.id)}')" class="p-3 cursor-pointer rounded-xl border border-notez-borderLight dark:border-notez-borderDark flex flex-col justify-between h-28 note-transition ${bg}">
+                            <div class="font-bold text-sm truncate">${escapeHtml(n.title || 'Untitled')}</div>
+                            <div class="text-xs opacity-80 line-clamp-2">${escapeHtml(plainBody || 'No text')}</div>
+                            <div class="text-[10px] opacity-70">${formatDate(n.updatedAt)}</div>
+                        </div>
+                    `;
+                }).join('');
+            } else {
+                listEl.className = "flex-1 overflow-y-auto divide-y divide-notez-borderLight/40 dark:divide-notez-borderDark/40";
+                listEl.innerHTML = items.map(n => {
+                    const isActive = n.id === activeNoteId;
+                    const dateStr = formatDate(n.updatedAt);
+                    const plainBody = n.locked ? 'Locked note' : n.body.replace(/<[^>]*>/g, ' ').trim();
+                    const bgClass = isActive
+                        ? 'bg-notez-amber text-white shadow-sm'
+                        : 'hover:bg-black/5 dark:hover:bg-white/5 text-notez-textLight dark:text-notez-textDark';
+                    const subtextClass = isActive ? 'text-white/85' : 'text-notez-subtextLight dark:text-notez-subtextDark';
+                    const lockIcon = n.locked ? `<i data-lucide="lock" class="w-3 h-3 inline ml-1 ${isActive ? 'text-white' : 'text-notez-amber'}"></i>` : '';
+                    const pinIcon = n.pinned ? `<i data-lucide="pin" class="w-3 h-3 inline ml-1 ${isActive ? 'text-white' : 'text-notez-amber'}"></i>` : '';
+
+                    return `
+                        <div data-note-id="${escapeHtml(n.id)}" onclick="selectNote('${escapeHtml(n.id)}')" class="p-3.5 cursor-pointer note-transition border-b border-notez-borderLight/30 dark:border-notez-borderDark/30 ${bgClass}">
+                            <div class="font-semibold text-sm truncate mb-1 flex items-center justify-between">
+                                <span class="truncate">${escapeHtml(n.title || 'Untitled Note')}</span>
+                                <div class="shrink-0">${lockIcon}${pinIcon}</div>
+                            </div>
+                            <div class="flex items-center space-x-2 text-xs ${subtextClass}">
+                                <span class="font-medium shrink-0">${dateStr}</span>
+                                <span class="truncate opacity-80">${escapeHtml(plainBody || 'No additional text')}</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+
+        function setToolbarState(enabled, note) {
+            const formatControls = document.getElementById('format-controls');
+            const rightControls = [
+                document.getElementById('folder-picker-btn'),
+                document.getElementById('pin-btn'),
+                document.getElementById('lock-btn'),
+                document.getElementById('export-btn'),
+                document.getElementById('delete-btn'),
+            ];
+            if (formatControls) {
+                formatControls.classList.toggle('opacity-35', !enabled);
+                formatControls.classList.toggle('pointer-events-none', !enabled);
+            }
+            const hasNote = !!note;
+            rightControls.forEach(btn => {
+                if (!btn) return;
+                btn.disabled = !hasNote;
+                btn.classList.toggle('opacity-35', !hasNote);
+                btn.classList.toggle('pointer-events-none', !hasNote);
+            });
+            const exportBtn = document.getElementById('export-btn');
+            if (exportBtn && note && note.locked) {
+                exportBtn.disabled = true;
+                exportBtn.classList.add('opacity-35', 'pointer-events-none');
+            }
+        }
+
+        function folderDisplayName(folderKey) {
+            return folderKey === 'quick' ? 'Quick Notes' : (folderKey || 'Personal');
+        }
+
+        function updateFolderPickerLabel(note) {
+            const label = document.getElementById('folder-picker-label');
+            if (label && note) label.textContent = folderDisplayName(note.folder);
+        }
+
+        function renderActiveNote() {
+            const container = document.getElementById('editor-pane-content');
+            const note = notes.find(n => n.id === activeNoteId);
+
+            if (!note || (activeFolder === 'trash' && !note.trashed)) {
+                setToolbarState(false, null);
+                container.innerHTML = `
+                    <div class="flex-1 flex flex-col items-center justify-center text-notez-subtextLight dark:text-notez-subtextDark select-none px-6 text-center">
+                        <div class="w-16 h-16 rounded-2xl bg-black/5 dark:bg-white/10 flex items-center justify-center mb-4">
+                            <i data-lucide="file-text" class="w-8 h-8 opacity-50"></i>
+                        </div>
+                        <h2 class="text-lg font-semibold mb-1 text-notez-textLight dark:text-notez-textDark">No notes selected or create a note</h2>
+                        <p class="text-xs opacity-80 mb-4">Select a note from the list or create a new one to get started.</p>
+                        <button onclick="createNewNote()" class="btn-ui bg-notez-amber text-white hover:bg-notez-amberHover">Create Note</button>
+                    </div>
+                `;
+                return;
+            }
+
+            if (!document.getElementById('note-title-input')) {
+                container.innerHTML = `
+                    <div id="trash-banner" class="hidden px-6 py-2.5 bg-red-500/10 border-b border-red-500/20 flex items-center justify-between text-xs">
+                        <span class="text-red-500 font-medium">This note is in Recently Deleted.</span>
+                        <div class="flex space-x-2">
+                            <button onclick="restoreCurrentNote()" class="px-3 py-1 rounded-lg bg-notez-amber text-white font-semibold hover:bg-notez-amberHover transition">Restore</button>
+                            <button onclick="deleteCurrentNote()" class="px-3 py-1 rounded-lg bg-red-500 text-white font-semibold hover:bg-red-600 transition">Delete Forever</button>
+                        </div>
+                    </div>
+                    <div id="note-capture-area" class="flex-1 overflow-y-auto px-16 py-10 max-w-3xl mx-auto w-full flex flex-col">
+                        <div id="note-date" class="text-center text-xs text-notez-subtextLight dark:text-notez-subtextDark mb-6 font-medium"></div>
+                        <input type="text" id="note-title-input" oninput="updateCurrentNoteTitle()" placeholder="Title" class="text-3xl font-bold bg-transparent border-none focus:outline-none mb-6 placeholder-notez-subtextLight/40 dark:placeholder-notez-subtextDark/40 tracking-tight text-notez-textLight dark:text-notez-textDark">
+                        <div id="note-body-editor" contenteditable="true" oninput="updateCurrentNoteBody()" onkeydown="handleEditorKeyDown(event)" onpaste="handleEditorPaste(event)" oncontextmenu="handleEditorContextMenu(event)" onmouseup="saveEditorSelection(); updateToolbarActiveStates()" onkeyup="saveEditorSelection(); updateToolbarActiveStates()" class="flex-1 focus:outline-none leading-relaxed min-h-[60vh] space-y-3 max-w-none text-base"></div>
+                        <div id="note-stats" class="py-4 mt-6 border-t border-notez-borderLight dark:border-notez-borderDark text-right text-xs text-notez-subtextLight dark:text-notez-subtextDark font-medium">0 words</div>
+                        <div id="print-branding" class="hidden">NOTEZ</div>
+                    </div>
+                `;
+            }
+
+            const titleInput = document.getElementById('note-title-input');
+            const bodyEditor = document.getElementById('note-body-editor');
+            const dateEl = document.getElementById('note-date');
+            const pinBtn = document.getElementById('pin-btn');
+            const lockBtn = document.getElementById('lock-btn');
+            const trashBanner = document.getElementById('trash-banner');
+
+            if (trashBanner) trashBanner.classList.toggle('hidden', !note.trashed);
+            if (pinBtn) {
+                pinBtn.classList.toggle('text-notez-amber', !!note.pinned);
+                pinBtn.classList.toggle('bg-notez-amber/10', !!note.pinned);
+            }
+            if (lockBtn) {
+                lockBtn.classList.toggle('text-notez-amber', !!note.locked);
+                lockBtn.classList.toggle('bg-notez-amber/10', !!note.locked);
+            }
+
+            updateFolderPickerLabel(note);
+            dateEl.innerText = formatFullDate(note.updatedAt);
+
+            if (note.locked) {
+                setToolbarState(false, note);
+                titleInput.disabled = true;
+                bodyEditor.contentEditable = 'false';
+                titleInput.value = note.title || 'Locked Note';
+                bodyEditor.innerHTML = `
+                    <div class="flex flex-col items-center justify-center h-56 space-y-3 text-center select-none">
+                        <div class="w-14 h-14 rounded-2xl bg-notez-amber/10 flex items-center justify-center">
+                            <i data-lucide="lock" class="w-7 h-7 text-notez-amber"></i>
+                        </div>
+                        <p class="text-sm font-medium text-notez-textLight dark:text-notez-textDark">${note.lockType === 'blink' ? 'This note is locked with Blink Face ID.' : 'This note is locked.'}</p>
+                        <button onclick="openUnlockModalForNote('${escapeHtml(note.id)}')" class="px-4 py-2 bg-notez-amber text-white text-xs rounded-xl font-semibold shadow-sm hover:bg-notez-amberHover transition">${note.lockType === 'blink' ? 'Unlock with Blink' : 'Unlock Note'}</button>
+                    </div>
+                `;
+                document.getElementById('note-stats').innerText = 'Locked';
+                return;
+            }
+
+            setToolbarState(!note.trashed, note);
+            titleInput.disabled = !!note.trashed;
+            bodyEditor.contentEditable = note.trashed ? 'false' : 'true';
+            titleInput.value = note.title;
+            bodyEditor.innerHTML = note.body;
+            savedEditorRange = null;
+            updateWordCount();
+            updateToolbarActiveStates();
+        }
+
+        function updateWordCount() {
+            const body = document.getElementById('note-body-editor');
+            if (!body) return;
+            const text = (body.innerText || '').trim();
+            const words = text ? text.split(/\s+/).length : 0;
+            const stats = document.getElementById('note-stats');
+            if (stats) stats.innerText = `${words} ${words === 1 ? 'word' : 'words'} · ${(body.innerText || '').length} characters`;
+        }
+
+        // Selection helpers so toolbar buttons and modals never lose cursor/selection.
+        function isNodeInEditor(node) {
+            const editor = document.getElementById('note-body-editor');
+            return !!(editor && node && (node === editor || editor.contains(node)));
+        }
+
+        function saveEditorSelection() {
+            const sel = window.getSelection();
+            if (sel && sel.rangeCount > 0) {
+                const range = sel.getRangeAt(0);
+                if (isNodeInEditor(range.commonAncestorContainer)) {
+                    savedEditorRange = range.cloneRange();
+                }
+            }
+        }
+
+        function ensureEditorFocusAndSelection() {
+            const editor = document.getElementById('note-body-editor');
+            if (!editor || editor.contentEditable !== 'true') return false;
+            editor.focus();
+            const sel = window.getSelection();
+            if (savedEditorRange && isNodeInEditor(savedEditorRange.commonAncestorContainer)) {
+                sel.removeAllRanges();
+                sel.addRange(savedEditorRange);
+                return true;
+            }
+            if (!sel.rangeCount || !isNodeInEditor(sel.anchorNode)) {
+                const range = document.createRange();
+                range.selectNodeContents(editor);
+                range.collapse(false);
+                sel.removeAllRanges();
+                sel.addRange(range);
+            }
+            return true;
+        }
+
+        function updateToolbarActiveStates() {
+            const editor = document.getElementById('note-body-editor');
+            const sel = window.getSelection();
+            const inEditor = editor && sel && sel.rangeCount > 0 && isNodeInEditor(sel.anchorNode);
+            const map = [
+                ['btn-bold', () => inEditor && document.queryCommandState('bold')],
+                ['btn-italic', () => inEditor && document.queryCommandState('italic')],
+                ['btn-underline', () => inEditor && document.queryCommandState('underline')],
+                ['btn-strike', () => inEditor && document.queryCommandState('strikeThrough')],
+                ['btn-h1', () => inEditor && (document.queryCommandValue('formatBlock') || '').toLowerCase() === 'h1'],
+                ['btn-h2', () => inEditor && (document.queryCommandValue('formatBlock') || '').toLowerCase() === 'h2'],
+            ];
+            map.forEach(([id, check]) => {
+                const el = document.getElementById(id);
+                if (el) el.classList.toggle('is-active', !!check());
+            });
+        }
+
+        document.addEventListener('selectionchange', () => {
+            saveEditorSelection();
+            updateToolbarActiveStates();
+        });
+
+        // Inline Math Engine & Checklist Enter handling
+        function handleEditorKeyDown(event) {
+            if (event.key === '=') {
+                setTimeout(() => {
+                    const sel = window.getSelection();
+                    if (!sel.rangeCount || !sel.isCollapsed) return;
+                    const node = sel.anchorNode;
+                    if (node && node.nodeType === Node.TEXT_NODE && isNodeInEditor(node)) {
+                        const textBefore = node.nodeValue.slice(0, sel.anchorOffset);
+                        const match = textBefore.match(/(?:^|\s)([\d.+\-*/()\s]+)=$/);
+                        if (match && /[\d]/.test(match[1]) && /[+\-*/]/.test(match[1])) {
+                            try {
+                                const expr = match[1].trim();
+                                const result = Function(`'use strict'; return (${expr})`)();
+                                if (typeof result === 'number' && Number.isFinite(result)) {
+                                    const formatted = Number.isInteger(result) ? result : Number(result.toFixed(4));
+                                    document.execCommand('insertHTML', false, ` <span style="color: #FF9F0A; font-weight: 600;">${formatted}</span>&nbsp;`);
+                                    updateCurrentNoteBody();
+                                }
+                            } catch (e) {}
+                        }
+                    }
+                }, 20);
+            } else if (event.key === 'Enter' || event.key === 'Backspace') {
+                const sel = window.getSelection();
+                if (!sel.rangeCount) return;
+                const el = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+                const row = el && el.closest('.checklist-row');
+                if (row) {
+                    const textSpan = row.querySelector('.checklist-text');
+                    const isEmpty = !textSpan || textSpan.innerText.trim() === '';
+                    if (event.key === 'Enter') {
+                        event.preventDefault();
+                        if (isEmpty) {
+                            const p = document.createElement('p');
+                            p.innerHTML = '<br>';
+                            row.replaceWith(p);
+                            placeCaretInside(p);
+                        } else {
+                            const next = createChecklistRowElement('Task item');
+                            row.after(next);
+                            selectElementText(next.querySelector('.checklist-text'));
+                        }
+                        updateCurrentNoteBody();
+                    } else if (event.key === 'Backspace' && sel.isCollapsed && isEmpty) {
+                        event.preventDefault();
+                        const p = document.createElement('p');
+                        p.innerHTML = '<br>';
+                        row.replaceWith(p);
+                        placeCaretInside(p);
+                        updateCurrentNoteBody();
+                    }
+                }
+            }
+        }
+
+        function placeCaretInside(el) {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            range.collapse(true);
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+        }
+
+        function selectElementText(el) {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+        }
+
+        function selectNote(id) { activeNoteId = id; render(); }
+
+        function filterFolder(folder) {
+            activeFolder = folder;
+            activeTag = null;
+            document.getElementById('current-folder-title').innerText =
+                folder === 'all' ? 'All Notes' : folder === 'quick' ? 'Quick Notes' : folder === 'trash' ? 'Recently Deleted' : folder;
+            const items = filteredNotes();
+            activeNoteId = items.length > 0 ? items[0].id : null;
+            render();
+        }
+
+        function filterTag(tag) {
+            activeTag = activeTag === tag ? null : tag;
+            const items = filteredNotes();
+            activeNoteId = items.length > 0 ? items[0].id : null;
+            render();
+        }
+
+        function createNewNote() {
+            const newId = Date.now().toString();
+            const targetFolder = (activeFolder === 'all' || activeFolder === 'trash') ? 'Personal' : activeFolder;
+            if (activeFolder === 'trash') {
+                activeFolder = 'all';
+                document.getElementById('current-folder-title').innerText = 'All Notes';
+            }
+            const newNote = {
+                id: newId,
+                title: 'New Note',
+                body: '<p><br></p>',
+                folder: targetFolder,
+                pinned: false,
+                locked: false,
+                trashed: false,
+                updatedAt: new Date().toISOString()
+            };
+            notes.unshift(newNote);
+            activeNoteId = newId;
+            saveNotesToStorage();
+            render();
+            setTimeout(() => {
+                const titleInput = document.getElementById('note-title-input');
+                if (titleInput) { titleInput.focus(); titleInput.select(); }
+            }, 30);
+        }
+
+        // Custom Folder Dropdown in Editor Toolbar
+        function toggleFolderDropdown(e) {
+            e.stopPropagation();
+            const menu = document.getElementById('folder-picker-menu');
+            const note = notes.find(n => n.id === activeNoteId);
+            if (!note) return;
+
+            const isHidden = menu.classList.contains('hidden');
+            if (isHidden) {
+                renderFolderDropdownMenu(note);
+                menu.classList.remove('hidden');
+                initIcons();
+            } else {
+                menu.classList.add('hidden');
+            }
+        }
+
+        function renderFolderDropdownMenu(note) {
+            const menu = document.getElementById('folder-picker-menu');
+            const options = [['quick', 'Quick Notes'], ...folders.map(f => [f, f])];
+            menu.innerHTML = `<div class="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-notez-subtextLight dark:text-notez-subtextDark border-b border-notez-borderLight dark:border-white/10 mb-1">Move to Folder</div>`;
+            options.forEach(([key, label]) => {
+                const item = document.createElement('button');
+                item.type = 'button';
+                const selected = note.folder === key;
+                item.className = `bg-transparent w-full px-3 py-2 rounded-xl text-left text-xs flex items-center justify-between transition ${
+                    selected
+                        ? 'bg-notez-amber/15 text-notez-amber font-semibold'
+                        : 'text-notez-textLight dark:text-notez-textDark hover:bg-black/5 dark:hover:bg-white/10'
+                }`;
+                item.innerHTML = `
+                    <span class="flex items-center space-x-2.5 truncate">
+                        <i data-lucide="${key === 'quick' ? 'zap' : 'folder'}" class="w-3.5 h-3.5 text-notez-amber shrink-0"></i>
+                        <span class="truncate">${escapeHtml(label)}</span>
+                    </span>
+                    ${selected ? '<i data-lucide="check" class="w-3.5 h-3.5 text-notez-amber shrink-0"></i>' : ''}
+                `;
+                item.onclick = () => {
+                    menu.classList.add('hidden');
+                    changeNoteFolder(key);
+                };
+                menu.appendChild(item);
+            });
+        }
+
+        document.addEventListener('click', (e) => {
+            const wrapper = document.getElementById('folder-picker-wrapper');
+            const menu = document.getElementById('folder-picker-menu');
+            if (wrapper && menu && !wrapper.contains(e.target)) {
+                menu.classList.add('hidden');
+            }
+        });
+
+        // Folder Creation Modal
+        function openFolderModal() {
+            document.getElementById('folder-modal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('new-folder-name-input').focus(), 30);
+        }
+        function closeFolderModal() {
+            document.getElementById('folder-modal').classList.add('hidden');
+            document.getElementById('new-folder-name-input').value = '';
+        }
+        function confirmCreateFolder() {
+            const name = document.getElementById('new-folder-name-input').value.trim();
+            if (!name) return;
+            if (folders.includes(name)) {
+                showToast('Folder already exists', true);
+                return;
+            }
+            folders.push(name);
+            localStorage.setItem('notez_folders', JSON.stringify(folders));
+            closeFolderModal();
+            render();
+        }
+
+        function refreshSidebarAndListOnly() {
+            saveNotesToStorage();
+            renderSidebarCounts();
+            renderFoldersList();
+            renderTags();
+            renderNotesList();
+            initIcons();
+        }
+
+        function updateCurrentNoteTitle() {
+            const note = notes.find(n => n.id === activeNoteId);
+            if (!note) return;
+            note.title = document.getElementById('note-title-input').value;
+            note.updatedAt = new Date().toISOString();
+            refreshSidebarAndListOnly();
+        }
+
+        function updateCurrentNoteBody() {
+            const note = notes.find(n => n.id === activeNoteId);
+            if (!note || note.locked || note.trashed) return;
+            const bodyEditor = document.getElementById('note-body-editor');
+            if (bodyEditor) {
+                note.body = bodyEditor.innerHTML;
+                note.updatedAt = new Date().toISOString();
+                updateWordCount();
+                refreshSidebarAndListOnly();
+            }
+        }
+
+        function changeNoteFolder(folder) {
+            const note = notes.find(n => n.id === activeNoteId);
+            if (!note) return;
+            note.folder = folder;
+            note.updatedAt = new Date().toISOString();
+            saveNotesToStorage();
+            render();
+            showToast(`Moved to ${folderDisplayName(folder)}`);
+        }
+
+        function togglePinCurrentNote() {
+            const note = notes.find(n => n.id === activeNoteId);
+            if (!note) return;
+            note.pinned = !note.pinned;
+            saveNotesToStorage();
+            render();
+        }
+
+        function toggleLockCurrentNote() {
+            const note = notes.find(n => n.id === activeNoteId);
+            if (!note) return;
+            if (note.locked) {
+                openUnlockModalForNote(note.id);
+            } else if (note.lockType === 'blink' || note.password) {
+                note.locked = true;
+                saveNotesToStorage();
+                render();
+                showToast(note.lockType === 'blink' ? 'Locked with Blink Face ID' : 'Note locked');
+            } else {
+                openSetPasswordModalForNote(note.id);
+            }
+        }
+
+        function updateUnlockModalBlinkUI(note) {
+            const pwdSec = document.getElementById('password-lock-section');
+            const pwdSubmitBtn = document.getElementById('unlock-modal-btn');
+            const blinkSec = document.getElementById('blink-lock-section');
+            const blinkDivider = document.getElementById('blink-divider-label');
+            const blinkLabel = document.getElementById('blink-action-label');
+            const blinkBtn = document.getElementById('blink-action-btn');
+
+            blinkBtn.disabled = false;
+            if (modalMode === 'set') {
+                pwdSec.classList.remove('hidden');
+                pwdSubmitBtn.classList.remove('hidden');
+                if (blinkInstalled) {
+                    blinkSec.classList.remove('hidden');
+                    blinkDivider.textContent = 'or use biometric lock';
+                    blinkLabel.textContent = 'Lock with Blink';
+                } else {
+                    blinkSec.classList.add('hidden');
+                }
+            } else if (note && note.lockType === 'blink') {
+                pwdSec.classList.add('hidden');
+                pwdSubmitBtn.classList.add('hidden');
+                blinkSec.classList.remove('hidden');
+                blinkDivider.textContent = 'Blink Face ID required';
+                blinkLabel.textContent = 'Unlock with Blink';
+            } else {
+                pwdSec.classList.remove('hidden');
+                pwdSubmitBtn.classList.remove('hidden');
+                blinkSec.classList.add('hidden');
+            }
+        }
+
+        function openUnlockModalForNote(id) {
+            const note = notes.find(n => n.id === id);
+            unlockingNoteId = id;
+            modalMode = 'unlock';
+            document.getElementById('unlock-modal-title').innerHTML = '<i data-lucide="lock" class="w-5 h-5 text-notez-amber"></i><span>Unlock Note</span>';
+            document.getElementById('unlock-modal-desc').innerText = (note && note.lockType === 'blink')
+                ? 'This note is protected with Blink Face ID.'
+                : 'This note is locked. Enter password to view.';
+            document.getElementById('unlock-modal-btn').innerText = 'Unlock';
+            document.getElementById('remove-lock-btn').classList.remove('hidden');
+            document.getElementById('unlock-error').classList.add('hidden');
+            updateUnlockModalBlinkUI(note);
+            document.getElementById('unlock-modal').classList.remove('hidden');
+            if (!note || note.lockType !== 'blink') {
+                setTimeout(() => document.getElementById('note-password-input').focus(), 30);
+            }
+            initIcons();
+        }
+
+        function openSetPasswordModalForNote(id) {
+            const note = notes.find(n => n.id === id);
+            unlockingNoteId = id;
+            modalMode = 'set';
+            document.getElementById('unlock-modal-title').innerHTML = '<i data-lucide="lock" class="w-5 h-5 text-notez-amber"></i><span>Lock Note</span>';
+            document.getElementById('unlock-modal-desc').innerText = 'Set a password to lock and protect this note.';
+            document.getElementById('unlock-modal-btn').innerText = 'Set Password & Lock';
+            document.getElementById('remove-lock-btn').classList.add('hidden');
+            document.getElementById('unlock-error').classList.add('hidden');
+            updateUnlockModalBlinkUI(note);
+            document.getElementById('unlock-modal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('note-password-input').focus(), 30);
+            initIcons();
+        }
+
+        function closeUnlockModal() {
+            document.getElementById('unlock-modal').classList.add('hidden');
+            document.getElementById('note-password-input').value = '';
+            document.getElementById('unlock-error').classList.add('hidden');
+            unlockingNoteId = null;
+        }
+
+        function showUnlockError(msg) {
+            const err = document.getElementById('unlock-error');
+            err.textContent = msg;
+            err.classList.remove('hidden');
+        }
+
+        function triggerBlinkLockAction(customMode = null) {
+            const note = notes.find(n => n.id === unlockingNoteId);
+            if (!note) return;
+            if (!notezBridge || !blinkInstalled) {
+                showUnlockError('Blink is not available in this environment.');
+                return;
+            }
+            const actionMode = customMode || (modalMode === 'set' ? 'lock' : 'unlock');
+            document.getElementById('unlock-error').classList.add('hidden');
+            document.getElementById('blink-action-btn').disabled = true;
+            document.getElementById('blink-action-label').textContent = 'Scanning Face ID...';
+            notezBridge.verifyBlink(note.id, actionMode, note.title || 'Untitled Note');
+        }
+
+        window.onBlinkVerificationResult = function(noteId, actionMode, ok, errorMsg) {
+            const btn = document.getElementById('blink-action-btn');
+            const label = document.getElementById('blink-action-label');
+            if (btn) btn.disabled = false;
+            if (label) label.textContent = actionMode === 'lock' ? 'Lock with Blink' : 'Unlock with Blink';
+
+            if (!ok) {
+                showUnlockError(errorMsg || 'Blink Face ID verification failed.');
+                return;
+            }
+            const note = notes.find(n => n.id === noteId);
+            if (!note) return;
+
+            if (actionMode === 'lock') {
+                delete note.password;
+                note.lockType = 'blink';
+                note.locked = true;
+                closeUnlockModal();
+                saveNotesToStorage();
+                render();
+                showToast('Locked with Blink Face ID');
+            } else if (actionMode === 'remove') {
+                delete note.lockType;
+                delete note.password;
+                note.locked = false;
+                closeUnlockModal();
+                saveNotesToStorage();
+                render();
+                showToast('Blink lock removed');
+            } else {
+                note.locked = false;
+                closeUnlockModal();
+                saveNotesToStorage();
+                render();
+                showToast('Unlocked with Blink Face ID');
+            }
+        };
+
+        function confirmUnlockNote() {
+            const note = notes.find(n => n.id === unlockingNoteId);
+            if (!note) return;
+            if (modalMode === 'unlock' && note.lockType === 'blink') {
+                triggerBlinkLockAction('unlock');
+                return;
+            }
+            const pwd = document.getElementById('note-password-input').value;
+            if (!pwd) { showUnlockError('Please enter a password.'); return; }
+
+            if (modalMode === 'set') {
+                note.lockType = 'password';
+                note.password = pwd;
+                note.locked = true;
+                closeUnlockModal();
+                saveNotesToStorage();
+                render();
+                showToast('Note locked');
+            } else {
+                if (!note.password || note.password === pwd) {
+                    note.locked = false;
+                    closeUnlockModal();
+                    saveNotesToStorage();
+                    render();
+                } else {
+                    showUnlockError('Incorrect password.');
+                    document.getElementById('note-password-input').select();
+                }
+            }
+        }
+
+        function removeCurrentNoteLock() {
+            const note = notes.find(n => n.id === unlockingNoteId);
+            if (!note) return;
+            if (note.lockType === 'blink') {
+                triggerBlinkLockAction('remove');
+                return;
+            }
+            const pwd = document.getElementById('note-password-input').value;
+            if (note.password && pwd !== note.password) {
+                showUnlockError('Enter current password to remove lock.');
+                return;
+            }
+            delete note.password;
+            delete note.lockType;
+            note.locked = false;
+            closeUnlockModal();
+            saveNotesToStorage();
+            render();
+            showToast('Password lock removed');
+        }
+
+        let isDeletingNote = false;
+        function deleteCurrentNote() {
+            if (isDeletingNote) return;
+            const note = notes.find(n => n.id === activeNoteId);
+            if (!note) return;
+
+            isDeletingNote = true;
+            const targetId = note.id;
+            const listCard = Array.from(document.querySelectorAll('#notes-list [data-note-id]')).find(
+                el => el.getAttribute('data-note-id') === targetId
+            );
+            const editorArea = document.getElementById('note-capture-area');
+            if (listCard) listCard.classList.add('note-deleting-item');
+            if (editorArea) editorArea.classList.add('editor-deleting');
+
+            setTimeout(() => {
+                const target = notes.find(n => n.id === targetId);
+                if (target) {
+                    if (target.trashed) {
+                        notes = notes.filter(n => n.id !== targetId);
+                        showToast('Note permanently deleted');
+                    } else {
+                        target.trashed = true;
+                        showToast('Moved to Recently Deleted');
+                    }
+                }
+                const items = filteredNotes();
+                activeNoteId = items.length > 0 ? items[0].id : null;
+                isDeletingNote = false;
+                saveNotesToStorage();
+                render();
+            }, 220);
+        }
+
+        function restoreCurrentNote() {
+            const note = notes.find(n => n.id === activeNoteId);
+            if (!note) return;
+            note.trashed = false;
+            const items = filteredNotes();
+            activeNoteId = items.length > 0 ? items[0].id : null;
+            saveNotesToStorage();
+            render();
+            showToast('Note restored');
+        }
+
+        function handleSearch() {
+            searchQuery = document.getElementById('search-input').value;
+            render();
+        }
+
+        function toggleViewMode() {
+            isGalleryView = !isGalleryView;
+            render();
+        }
+
+        // Rich Text & Heading Formatting
+        function formatText(command, value = null) {
+            if (!ensureEditorFocusAndSelection()) return;
+            document.execCommand('styleWithCSS', false, true);
+            document.execCommand(command, false, value);
+            saveEditorSelection();
+            updateToolbarActiveStates();
+            updateCurrentNoteBody();
+        }
+
+        function toggleHeading(tag) {
+            if (!ensureEditorFocusAndSelection()) return;
+            const currentBlock = (document.queryCommandValue('formatBlock') || '').toLowerCase();
+            const target = currentBlock === tag ? '<p>' : `<${tag}>`;
+            document.execCommand('formatBlock', false, target);
+            saveEditorSelection();
+            updateToolbarActiveStates();
+            updateCurrentNoteBody();
+        }
+
+        // Color Modal
+        function openColorModal() {
+            const editor = document.getElementById('note-body-editor');
+            if (!editor || editor.contentEditable !== 'true') return;
+            saveEditorSelection();
+            document.getElementById('color-modal').classList.remove('hidden');
+            initIcons();
+        }
+        function closeColorModal() {
+            document.getElementById('color-modal').classList.add('hidden');
+        }
+        function applyTextColor(color) {
+            if (!ensureEditorFocusAndSelection()) { closeColorModal(); return; }
+            if (color === 'default') {
+                // Reset only the selected text color via a sentinel so neighboring colored spans stay intact.
+                const sel = window.getSelection();
+                if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+                    document.execCommand('styleWithCSS', false, true);
+                    document.execCommand('foreColor', false, 'rgb(1, 2, 3)');
+                    const editor = document.getElementById('note-body-editor');
+                    editor.querySelectorAll('[style*="rgb(1, 2, 3)"]').forEach(el => {
+                        el.style.color = '';
+                        if (!el.getAttribute('style')) el.removeAttribute('style');
+                    });
+                }
+            } else {
+                document.execCommand('styleWithCSS', false, true);
+                document.execCommand('foreColor', false, color);
+            }
+            saveEditorSelection();
+            updateCurrentNoteBody();
+            closeColorModal();
+        }
+
+        // Circular vertical checklists
+        const CHECKMARK_SVG = '<svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>';
+
+        function createChecklistRowElement(text) {
+            const row = document.createElement('div');
+            row.className = 'checklist-row flex items-start gap-2.5 my-1.5';
+            row.setAttribute('data-checked', 'false');
+            row.innerHTML = `<button type="button" contenteditable="false" onclick="toggleChecklistRow(this)" aria-label="Toggle checklist item" class="checklist-circle mt-0.5 w-5 h-5 rounded-full border-2 border-notez-subtextLight/50 dark:border-notez-subtextDark/60 flex items-center justify-center shrink-0 transition cursor-pointer hover:border-notez-amber"></button><span class="checklist-text flex-1 outline-none">${escapeHtml(text)}</span>`;
+            return row;
+        }
+
+        function toggleChecklistRow(btn) {
+            const row = btn.closest('.checklist-row');
+            if (!row) return;
+            const next = row.getAttribute('data-checked') !== 'true';
+            row.setAttribute('data-checked', next ? 'true' : 'false');
+            btn.innerHTML = next ? CHECKMARK_SVG : '';
+            updateCurrentNoteBody();
+        }
+
+        // Legacy checkbox support for older saved notes
+        function syncCheckbox(cb) {
+            if (cb.checked) cb.setAttribute('checked', '');
+            else cb.removeAttribute('checked');
+            updateCurrentNoteBody();
+        }
+
+        function insertChecklist() {
+            if (!ensureEditorFocusAndSelection()) return;
+            const editor = document.getElementById('note-body-editor');
+            const sel = window.getSelection();
+            const row = createChecklistRowElement('Task item');
+            const anchorEl = sel && sel.rangeCount
+                ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement)
+                : null;
+            const existingRow = anchorEl && anchorEl.closest('.checklist-row');
+
+            if (existingRow) {
+                existingRow.after(row);
+            } else {
+                const block = anchorEl && anchorEl !== editor ? anchorEl.closest('p, div, h1, h2, blockquote') : null;
+                if (block && block.parentNode === editor) {
+                    if (block.innerText.trim() === '' && !block.querySelector('img, table, .notez-audio-card')) {
+                        block.replaceWith(row);
+                    } else {
+                        block.after(row);
+                    }
+                } else {
+                    editor.appendChild(row);
+                }
+            }
+            selectElementText(row.querySelector('.checklist-text'));
+            saveEditorSelection();
+            updateCurrentNoteBody();
+        }
+
+        // Images (Add button + Clipboard Paste)
+        function openImagePicker() {
+            const editor = document.getElementById('note-body-editor');
+            if (!editor || editor.contentEditable !== 'true') return;
+            saveEditorSelection();
+            const input = document.getElementById('image-file-input');
+            if (input) {
+                input.value = '';
+                input.click();
+            }
+        }
+
+        function handleImageFiles(files) {
+            if (!files || !files.length) return;
+            Array.from(files).forEach(file => {
+                if (file.type && file.type.startsWith('image/')) insertImageFile(file);
+            });
+        }
+
+        function handleEditorPaste(event) {
+            const cd = event.clipboardData;
+            if (!cd) return;
+            const imageFiles = [];
+            if (cd.items) {
+                for (const item of cd.items) {
+                    if (item.kind === 'file' && item.type.startsWith('image/')) {
+                        const f = item.getAsFile();
+                        if (f) imageFiles.push(f);
+                    }
+                }
+            }
+            if (imageFiles.length === 0 && cd.files && cd.files.length) {
+                for (const f of cd.files) {
+                    if (f.type && f.type.startsWith('image/')) imageFiles.push(f);
+                }
+            }
+            if (imageFiles.length > 0) {
+                event.preventDefault();
+                saveEditorSelection();
+                imageFiles.forEach(insertImageFile);
+            }
+        }
+
+        function insertImageFile(file) {
+            const reader = new FileReader();
+            reader.onload = () => {
+                const rawUrl = reader.result;
+                const img = new Image();
+                img.onload = () => {
+                    let finalUrl = rawUrl;
+                    const maxW = 1400;
+                    if (img.width > maxW) {
+                        const scale = maxW / img.width;
+                        const c = document.createElement('canvas');
+                        c.width = maxW;
+                        c.height = Math.round(img.height * scale);
+                        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                        finalUrl = file.type === 'image/png' ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.88);
+                    }
+                    const html = `<img src="${finalUrl}" class="rounded-xl border border-notez-borderLight dark:border-notez-borderDark my-2.5 max-w-full shadow-sm"><p><br></p>`;
+                    insertBlockHTML(html);
+                };
+                img.onerror = () => showToast('Could not load image.', true);
+                img.src = rawUrl;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // Tables
+        function insertBlockHTML(html) {
+            if (!ensureEditorFocusAndSelection()) return;
+            const editor = document.getElementById('note-body-editor');
+            const sel = window.getSelection();
+            const anchorEl = sel && sel.rangeCount
+                ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement)
+                : null;
+            const block = anchorEl && anchorEl !== editor
+                ? anchorEl.closest('.checklist-row, .table-container, .notez-audio-card, h1, h2, p, blockquote')
+                : null;
+
+            const tpl = document.createElement('template');
+            tpl.innerHTML = html.trim();
+            const nodes = Array.from(tpl.content.childNodes);
+
+            if (block && block.parentNode === editor) {
+                if (block.tagName === 'P' && block.innerText.trim() === '' && !block.querySelector('img, table, .notez-audio-card')) {
+                    block.replaceWith(...nodes);
+                } else {
+                    let ref = block;
+                    nodes.forEach(n => { ref.after(n); ref = n; });
+                }
+            } else {
+                nodes.forEach(n => editor.appendChild(n));
+            }
+
+            const last = nodes[nodes.length - 1];
+            if (last && last.nodeType === 1) placeCaretInside(last);
+            saveEditorSelection();
+            updateCurrentNoteBody();
+        }
+
+        function insertTable() {
+            const html = '<div class="table-container my-3 border border-notez-borderLight dark:border-notez-borderDark rounded-xl overflow-x-auto"><table class="w-full border-collapse text-sm"><thead><tr class="bg-black/5 dark:bg-white/5"><th class="border-b border-r border-notez-borderLight dark:border-notez-borderDark p-2 text-left" contenteditable="true">Header 1</th><th class="border-b border-notez-borderLight dark:border-notez-borderDark p-2 text-left" contenteditable="true">Header 2</th></tr></thead><tbody><tr><td class="border-b border-r border-notez-borderLight dark:border-notez-borderDark p-2" contenteditable="true">Data 1</td><td class="border-b border-notez-borderLight dark:border-notez-borderDark p-2" contenteditable="true">Data 2</td></tr></tbody></table><div contenteditable="false" class="table-actions p-2 bg-black/5 dark:bg-white/5 flex space-x-2 text-xs select-none"><button type="button" onclick="addRowToTable(this)" class="px-2.5 py-1 bg-notez-amber text-white rounded-md font-medium hover:bg-notez-amberHover transition">+ Add Row</button><button type="button" onclick="addColToTable(this)" class="px-2.5 py-1 bg-black/10 dark:bg-white/10 rounded-md font-medium hover:bg-black/15 dark:hover:bg-white/20 transition">+ Add Column</button></div></div><p><br></p>';
+            insertBlockHTML(html);
+        }
+
+        function addRowToTable(btn) {
+            const container = btn.closest('.table-container');
+            const table = container.querySelector('table');
+            const tbody = table.querySelector('tbody') || table;
+            const colCount = table.rows[0].cells.length;
+            const newRow = tbody.insertRow();
+            for (let i = 0; i < colCount; i++) {
+                const cell = newRow.insertCell();
+                cell.className = "border-b border-r border-notez-borderLight dark:border-notez-borderDark p-2";
+                cell.contentEditable = "true";
+                cell.innerText = "Cell";
+            }
+            updateCurrentNoteBody();
+        }
+
+        function addColToTable(btn) {
+            const container = btn.closest('.table-container');
+            const table = container.querySelector('table');
+            for (let row of table.rows) {
+                const isHeader = row.parentElement.tagName === 'THEAD';
+                const cell = document.createElement(isHeader ? 'th' : 'td');
+                cell.className = isHeader
+                    ? "border-b border-r border-notez-borderLight dark:border-notez-borderDark p-2 text-left"
+                    : "border-b border-r border-notez-borderLight dark:border-notez-borderDark p-2";
+                cell.contentEditable = "true";
+                cell.innerText = isHeader ? "Header" : "Cell";
+                row.appendChild(cell);
+            }
+            updateCurrentNoteBody();
+        }
+
+        function insertDivider() {
+            const html = '<hr class="my-4 border-notez-borderLight dark:border-notez-borderDark"><p><br></p>';
+            insertBlockHTML(html);
+        }
+
+        // Export Modal & Functions
+        function openExportModal() {
+            const note = notes.find(n => n.id === activeNoteId);
+            if (!note || note.locked) return;
+            document.getElementById('export-modal').classList.remove('hidden');
+            initIcons();
+        }
+        function closeExportModal() {
+            document.getElementById('export-modal').classList.add('hidden');
+        }
+
+        function htmlToMarkdown(html) {
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            function walk(node) {
+                if (node.nodeType === Node.TEXT_NODE) return node.nodeValue;
+                if (node.nodeType !== Node.ELEMENT_NODE) return '';
+                const tag = node.tagName.toLowerCase();
+                if (node.classList.contains('table-actions') || node.classList.contains('audio-remove-btn')) return '';
+                if (tag === 'input' && node.type === 'checkbox') {
+                    return (node.checked || node.hasAttribute('checked')) ? '- [x] ' : '- [ ] ';
+                }
+                const inner = Array.from(node.childNodes).map(walk).join('');
+                switch (tag) {
+                    case 'h1': return `# ${inner.trim()}\n\n`;
+                    case 'h2': return `## ${inner.trim()}\n\n`;
+                    case 'strong': case 'b': return `**${inner}**`;
+                    case 'em': case 'i': return `*${inner}*`;
+                    case 's': case 'strike': case 'del': return `~~${inner}~~`;
+                    case 'code': return `\`${inner}\``;
+                    case 'hr': return `\n---\n\n`;
+                    case 'br': return `\n`;
+                    case 'li': return `- ${inner.trim()}\n`;
+                    case 'ul': case 'ol': return `${inner}\n`;
+                    case 'table': {
+                        const rows = Array.from(node.querySelectorAll('tr')).map(tr =>
+                            Array.from(tr.children).map(c => (c.textContent || '').replace(/\|/g, '\\|').trim())
+                        );
+                        if (!rows.length) return '';
+                        const head = `| ${rows[0].join(' | ')} |`;
+                        const sep = `| ${rows[0].map(() => '---').join(' | ')} |`;
+                        const body = rows.slice(1).map(r => `| ${r.join(' | ')} |`).join('\n');
+                        return `\n${head}\n${sep}${body ? '\n' + body : ''}\n\n`;
+                    }
+                    case 'img': return `![Image](${node.src})\n\n`;
+                    case 'div':
+                        if (node.classList.contains('notez-audio-card')) return `*[Audio Recording]*\n\n`;
+                        if (node.classList.contains('checklist-row')) {
+                            if (node.hasAttribute('data-checked')) {
+                                const done = node.getAttribute('data-checked') === 'true';
+                                const txt = (node.querySelector('.checklist-text')?.textContent || inner).trim();
+                                return `${done ? '- [x]' : '- [ ]'} ${txt}\n`;
+                            }
+                            return `${inner.trim()}\n`;
+                        }
+                        return `${inner}\n`;
+                    case 'p': return inner.trim() ? `${inner.trim()}\n\n` : '\n';
+                    default: return inner;
+                }
+            }
+            return walk(doc.body).replace(/\n{3,}/g, '\n\n').trim();
+        }
+
+        function triggerDownload(url, filename) {
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+        }
+
+        function exportNoteMarkdown() {
+            const note = notes.find(n => n.id === activeNoteId);
+            if (!note) return;
+            const md = `# ${note.title || 'Untitled Note'}\n\n${htmlToMarkdown(note.body)}`;
+            const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            triggerDownload(url, `${note.title || 'Note'}.md`);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            closeExportModal();
+        }
+
+        function exportAsPDF() {
+            const note = notes.find(n => n.id === activeNoteId);
+            if (!note) return;
+            closeExportModal();
+            const prevTitle = document.title;
+            document.title = note.title || 'Note';
+            setTimeout(() => {
+                window.print();
+                document.title = prevTitle;
+            }, 60);
+        }
+
+        function exportAsImage(mime, ext, quality) {
+            const note = notes.find(n => n.id === activeNoteId);
+            const target = document.getElementById('note-capture-area');
+            if (!note || !target) return;
+            closeExportModal();
+
+            if (typeof window.html2canvas === 'undefined') {
+                showToast('Image export library is unavailable offline.', true);
+                return;
+            }
+
+            const isDarkMode = document.documentElement.classList.contains('dark');
+            const bgColor = isDarkMode ? '#000000' : '#FFFFFF';
+            const titleVal = document.getElementById('note-title-input')?.value || note.title || 'Untitled Note';
+
+            setTimeout(() => {
+                html2canvas(target, {
+                    backgroundColor: bgColor,
+                    scale: 2,
+                    useCORS: true,
+                    scrollY: 0,
+                    windowHeight: target.scrollHeight + 80,
+                    onclone: (clonedDoc) => {
+                        const clonedArea = clonedDoc.getElementById('note-capture-area');
+                        if (clonedArea) {
+                            clonedArea.style.height = 'auto';
+                            clonedArea.style.maxHeight = 'none';
+                            clonedArea.style.overflow = 'visible';
+                            clonedArea.style.backgroundColor = bgColor;
+                        }
+                        clonedDoc.querySelectorAll('.table-actions, .audio-remove-btn, #note-stats, #print-branding').forEach(el => {
+                            el.style.display = 'none';
+                        });
+                        // Replace <input> title with wrapped div so html2canvas never clips long titles.
+                        const clonedInput = clonedDoc.getElementById('note-title-input');
+                        if (clonedInput) {
+                            const div = clonedDoc.createElement('div');
+                            div.textContent = titleVal;
+                            div.className = clonedInput.className;
+                            div.style.color = isDarkMode ? '#F5F5F7' : '#1D1D1F';
+                            clonedInput.replaceWith(div);
+                        }
+                        if (exportBranding && clonedArea) {
+                            const brand = clonedDoc.createElement('div');
+                            brand.id = 'exported-image-branding';
+                            brand.textContent = 'NOTEZ';
+                            brand.style.cssText = `margin-top: 28px; padding-top: 8px; text-align: right; font-size: 10px; font-weight: 700; letter-spacing: 0.22em; color: ${isDarkMode ? 'rgba(245, 245, 247, 0.45)' : 'rgba(29, 29, 31, 0.45)'};`;
+                            clonedArea.appendChild(brand);
+                        }
+                    }
+                }).then(canvas => {
+                    const dataUrl = quality ? canvas.toDataURL(mime, quality) : canvas.toDataURL(mime);
+                    triggerDownload(dataUrl, `${note.title || 'Note'}.${ext}`);
+                }).catch(() => {
+                    showToast(`Failed to render ${ext.toUpperCase()} image.`, true);
+                });
+            }, 80);
+        }
+
+        function exportAsPNG() { exportAsImage('image/png', 'png'); }
+        function exportAsJPEG() { exportAsImage('image/jpeg', 'jpg', 0.92); }
+
+        // Drawing Canvas
+        let canvas, ctx, drawing = false, drawColor = '#1D1D1F';
+        function setDrawColor(color) {
+            drawColor = color;
+            if (ctx) ctx.strokeStyle = color;
+        }
+        function openDrawingCanvas() {
+            const editor = document.getElementById('note-body-editor');
+            if (!editor || editor.contentEditable !== 'true') return;
+            saveEditorSelection();
+            document.getElementById('drawing-modal').classList.remove('hidden');
+            canvas = document.getElementById('sketch-canvas');
+            ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.strokeStyle = drawColor;
+            ctx.lineWidth = 2.5;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+
+            canvas.onmousedown = (e) => { drawing = true; ctx.beginPath(); ctx.moveTo(e.offsetX, e.offsetY); };
+            canvas.onmousemove = (e) => { if (!drawing) return; ctx.lineTo(e.offsetX, e.offsetY); ctx.stroke(); };
+            initIcons();
+        }
+        window.addEventListener('mouseup', () => { drawing = false; });
+        function closeDrawingCanvas() { document.getElementById('drawing-modal').classList.add('hidden'); }
+        function clearCanvas() {
+            if (!ctx) return;
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+        function saveDrawing() {
+            if (!canvas) return;
+            const dataUrl = canvas.toDataURL('image/png');
+            closeDrawingCanvas();
+            const html = `<img src="${dataUrl}" class="rounded-xl border border-notez-borderLight dark:border-notez-borderDark my-2 max-w-full shadow-md"><p><br></p>`;
+            insertBlockHTML(html);
+        }
+
+        // Real Voice Recording via MediaRecorder + WebAudio waveform
+        let mediaRecorder = null;
+        let mediaStream = null;
+        let audioChunks = [];
+        let audioContext = null;
+        let analyserNode = null;
+        let waveformAnimId = null;
+        let recordTimerId = null;
+        let recordSeconds = 0;
+        let recordStartTime = 0;
+        let peakSignalDetected = false;
+        let recordedDataUrl = null;
+        let recordedDuration = 0;
+        let pendingInsertAfterStop = false;
+
+        function formatDuration(secs) {
+            const m = Math.floor(secs / 60).toString().padStart(2, '0');
+            const s = (secs % 60).toString().padStart(2, '0');
+            return `${m}:${s}`;
+        }
+
+        function openAudioModal() {
+            const editor = document.getElementById('note-body-editor');
+            if (!editor || editor.contentEditable !== 'true') return;
+            saveEditorSelection();
+            document.getElementById('audio-modal').classList.remove('hidden');
+            initIcons();
+            startAudioRecording();
+        }
+
+        function cleanupAudioCapture() {
+            clearInterval(recordTimerId);
+            cancelAnimationFrame(waveformAnimId);
+            pendingInsertAfterStop = false;
+            if (mediaRecorder) {
+                mediaRecorder.onstop = null;
+                if (mediaRecorder.state !== 'inactive') {
+                    try { mediaRecorder.stop(); } catch (e) {}
+                }
+            }
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(t => t.stop());
+                mediaStream = null;
+            }
+            if (audioContext) {
+                try { audioContext.close(); } catch (e) {}
+                audioContext = null;
+            }
+        }
+
+        async function startAudioRecording() {
+            cleanupAudioCapture();
+            recordedDataUrl = null;
+            recordedDuration = 0;
+            audioChunks = [];
+            recordSeconds = 0;
+
+            const statusEl = document.getElementById('audio-status-text');
+            const timerEl = document.getElementById('audio-timer');
+            const previewEl = document.getElementById('audio-preview-player');
+            const stopBtn = document.getElementById('audio-stop-btn');
+            const rerecordBtn = document.getElementById('audio-rerecord-btn');
+            const insertBtn = document.getElementById('audio-insert-btn');
+            const ringEl = document.getElementById('audio-mic-ring');
+
+            timerEl.innerText = '00:00';
+            previewEl.classList.add('hidden');
+            previewEl.src = '';
+            rerecordBtn.classList.add('hidden');
+            stopBtn.classList.add('hidden');
+            insertBtn.disabled = true;
+            statusEl.innerText = 'Requesting microphone access...';
+            ringEl.classList.add('animate-pulse');
+
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                statusEl.innerText = 'Microphone recording is not supported in this environment.';
+                ringEl.classList.remove('animate-pulse');
+                return;
+            }
+
+            try {
+                mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                const audioTrack = mediaStream.getAudioTracks()[0];
+                peakSignalDetected = false;
+                if (audioTrack) {
+                    audioTrack.onmute = () => {
+                        if (mediaRecorder && mediaRecorder.state === 'recording') {
+                            statusEl.innerText = 'System mic is muted — unmute it in Sound Settings';
+                        }
+                    };
+                    audioTrack.onunmute = () => {
+                        if (mediaRecorder && mediaRecorder.state === 'recording') {
+                            statusEl.innerText = 'Recording voice note...';
+                        }
+                    };
+                }
+
+                const mimeType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'].find(
+                    t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)
+                );
+                mediaRecorder = new MediaRecorder(mediaStream, {
+                    ...(mimeType ? { mimeType } : {}),
+                    audioBitsPerSecond: 32000
+                });
+
+                mediaRecorder.ondataavailable = (e) => {
+                    if (e.data && e.data.size > 0) audioChunks.push(e.data);
+                };
+
+                mediaRecorder.onstop = () => {
+                    clearInterval(recordTimerId);
+                    cancelAnimationFrame(waveformAnimId);
+                    ringEl.classList.remove('animate-pulse');
+                    if (audioChunks.length === 0) {
+                        if (pendingInsertAfterStop) {
+                            pendingInsertAfterStop = false;
+                            showToast('No audio captured yet.', true);
+                            closeAudioModal();
+                        }
+                        return;
+                    }
+
+                    const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+                    recordedDuration = Math.max(1, Math.round((Date.now() - recordStartTime) / 1000) || recordSeconds);
+                    const reader = new FileReader();
+                    reader.onloadend = () => {
+                        recordedDataUrl = reader.result;
+                        if (pendingInsertAfterStop) {
+                            pendingInsertAfterStop = false;
+                            insertRecordedAudioIntoNote(recordedDataUrl, recordedDuration);
+                            return;
+                        }
+                        previewEl.src = recordedDataUrl;
+                        previewEl.classList.remove('hidden');
+                        statusEl.innerText = peakSignalDetected
+                            ? `Recorded ${formatDuration(recordedDuration)} — ready to insert`
+                            : `Recorded ${formatDuration(recordedDuration)} (warning: mic input was silent/muted)`;
+                        stopBtn.classList.add('hidden');
+                        rerecordBtn.classList.remove('hidden');
+                        insertBtn.disabled = false;
+                    };
+                    reader.readAsDataURL(blob);
+                };
+
+                mediaRecorder.start(250);
+                statusEl.innerText = (audioTrack && audioTrack.muted)
+                    ? 'System mic is muted — unmute it in Sound Settings'
+                    : 'Recording voice note...';
+                stopBtn.classList.remove('hidden');
+                insertBtn.disabled = false;
+
+                recordStartTime = Date.now();
+                recordTimerId = setInterval(() => {
+                    recordSeconds = Math.floor((Date.now() - recordStartTime) / 1000);
+                    timerEl.innerText = formatDuration(recordSeconds);
+                }, 250);
+
+                // Live voice-synced waveform (non-blocking so AudioContext never delays recording)
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (AudioCtx) {
+                    audioContext = new AudioCtx();
+                    if (audioContext.state === 'suspended') audioContext.resume().catch(() => {});
+                    const src = audioContext.createMediaStreamSource(mediaStream);
+                    analyserNode = audioContext.createAnalyser();
+                    analyserNode.fftSize = 128;
+                    analyserNode.smoothingTimeConstant = 0.65;
+                    src.connect(analyserNode);
+                    drawLiveWaveform(statusEl, audioTrack);
+                }
+            } catch (err) {
+                ringEl.classList.remove('animate-pulse');
+                statusEl.innerText = `Microphone unavailable: ${err.message || err.name}`;
+            }
+        }
+
+        function drawLiveWaveform(statusEl, audioTrack) {
+            const wf = document.getElementById('audio-waveform');
+            if (!wf || !analyserNode) return;
+            const wctx = wf.getContext('2d');
+            const freqData = new Uint8Array(analyserNode.frequencyBinCount);
+            const timeData = new Uint8Array(analyserNode.fftSize);
+            const barCount = 28;
+            const barHeights = new Float32Array(barCount).fill(4);
+
+            function frame() {
+                analyserNode.getByteFrequencyData(freqData);
+                analyserNode.getByteTimeDomainData(timeData);
+
+                let rms = 0;
+                for (let i = 0; i < timeData.length; i++) {
+                    const norm = (timeData[i] - 128) / 128;
+                    rms += norm * norm;
+                }
+                rms = Math.sqrt(rms / timeData.length);
+                if (rms > 0.008) {
+                    if (!peakSignalDetected && statusEl && (!audioTrack || !audioTrack.muted)) {
+                        statusEl.innerText = 'Recording voice note...';
+                    }
+                    peakSignalDetected = true;
+                } else if (!peakSignalDetected && Date.now() - recordStartTime > 1500 && statusEl) {
+                    statusEl.innerText = 'No audio signal — check if your mic is muted';
+                }
+
+                wctx.clearRect(0, 0, wf.width, wf.height);
+                const barWidth = 5;
+                const gap = (wf.width - barCount * barWidth) / (barCount + 1);
+                wctx.fillStyle = '#FF9F0A';
+
+                const mid = (barCount - 1) / 2;
+                for (let i = 0; i < barCount; i++) {
+                    const distFromCenter = Math.abs(i - mid);
+                    const binIdx = Math.min(freqData.length - 1, Math.floor(distFromCenter * 1.4) + 1);
+                    const specVal = freqData[binIdx] / 255;
+                    const voiceBoost = Math.min(1, rms * 5.5);
+                    const targetH = Math.max(4, (specVal * 0.65 + voiceBoost * 0.55) * (wf.height - 8));
+                    barHeights[i] += (targetH - barHeights[i]) * (targetH > barHeights[i] ? 0.55 : 0.2);
+
+                    const h = Math.min(wf.height - 4, barHeights[i]);
+                    const x = gap + i * (barWidth + gap);
+                    const y = (wf.height - h) / 2;
+                    const r = Math.min(barWidth / 2, h / 2);
+                    wctx.beginPath();
+                    wctx.moveTo(x + r, y);
+                    wctx.lineTo(x + barWidth - r, y);
+                    wctx.quadraticCurveTo(x + barWidth, y, x + barWidth, y + r);
+                    wctx.lineTo(x + barWidth, y + h - r);
+                    wctx.quadraticCurveTo(x + barWidth, y + h, x + barWidth - r, y + h);
+                    wctx.lineTo(x + r, y + h);
+                    wctx.quadraticCurveTo(x, y + h, x, y + h - r);
+                    wctx.lineTo(x, y + r);
+                    wctx.quadraticCurveTo(x, y, x + r, y);
+                    wctx.fill();
+                }
+                waveformAnimId = requestAnimationFrame(frame);
+            }
+            frame();
+        }
+
+        function stopAudioRecording() {
+            if (mediaRecorder && mediaRecorder.state === 'recording') {
+                mediaRecorder.stop();
+            }
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(t => t.stop());
+                mediaStream = null;
+            }
+        }
+
+        function closeAudioModal() {
+            cleanupAudioCapture();
+            recordedDataUrl = null;
+            document.getElementById('audio-modal').classList.add('hidden');
+        }
+
+        function insertRecordedAudioIntoNote(dataUrl, durationSecs) {
+            closeAudioModal();
+            const durText = formatDuration(durationSecs);
+            const nowText = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            const html = `
+                <div contenteditable="false" data-audio-src="${dataUrl}" data-duration="${durationSecs}" class="notez-audio-card flex items-center justify-between p-3 bg-black/5 dark:bg-white/10 rounded-2xl border border-notez-borderLight dark:border-notez-borderDark my-2.5 select-none">
+                    <div class="flex items-center space-x-3 min-w-0 flex-1">
+                        <button type="button" onclick="toggleAudioNote(this)" class="audio-play-btn w-9 h-9 rounded-full bg-notez-amber text-white flex items-center justify-center hover:bg-notez-amberHover transition shrink-0 shadow-sm">
+                            <svg class="w-4 h-4 fill-current ml-0.5" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                        </button>
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center justify-between text-xs font-semibold mb-1">
+                                <span>Voice Note (${nowText})</span>
+                                <span class="audio-time text-[11px] font-mono opacity-75">${durText}</span>
+                            </div>
+                            <div class="w-full h-1.5 bg-black/10 dark:bg-white/15 rounded-full overflow-hidden">
+                                <div class="audio-progress h-full bg-notez-amber w-0 transition-all duration-100"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <button type="button" onclick="removeAudioCard(this)" title="Remove Audio" class="audio-remove-btn ml-3 p-1.5 rounded-lg opacity-50 hover:opacity-100 hover:bg-red-500/10 hover:text-red-500 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </div><p><br></p>`;
+            insertBlockHTML(html);
+        }
+
+        function saveAudioNote() {
+            if (recordedDataUrl) {
+                insertRecordedAudioIntoNote(recordedDataUrl, recordedDuration);
+                return;
+            }
+            if (mediaRecorder && mediaRecorder.state === 'recording') {
+                document.getElementById('audio-insert-btn').disabled = true;
+                pendingInsertAfterStop = true;
+                stopAudioRecording();
+            }
+        }
+
+        // Single shared player for embedded voice notes
+        let activeAudioEl = null;
+        let activeAudioCard = null;
+        let activeAudioRaf = null;
+        const PLAY_SVG = '<svg class="w-4 h-4 fill-current ml-0.5" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
+        const PAUSE_SVG = '<svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>';
+
+        function resetActiveAudioUI() {
+            cancelAnimationFrame(activeAudioRaf);
+            if (!activeAudioCard) return;
+            const btn = activeAudioCard.querySelector('.audio-play-btn');
+            const bar = activeAudioCard.querySelector('.audio-progress');
+            const time = activeAudioCard.querySelector('.audio-time');
+            const savedDur = Number(activeAudioCard.getAttribute('data-duration') || 0);
+            if (btn) btn.innerHTML = PLAY_SVG;
+            if (bar) bar.style.width = '0%';
+            if (time && savedDur) time.innerText = formatDuration(savedDur);
+        }
+
+        function syncAudioProgress() {
+            if (!activeAudioCard || !activeAudioEl) return;
+            // Browser-recorded WebM blobs report Infinity duration; fall back to stored duration.
+            const totalDur = Number.isFinite(activeAudioEl.duration) && activeAudioEl.duration > 0
+                ? activeAudioEl.duration
+                : Number(activeAudioCard.getAttribute('data-duration') || 1);
+            const pct = Math.min(100, (activeAudioEl.currentTime / totalDur) * 100);
+            const bar = activeAudioCard.querySelector('.audio-progress');
+            const time = activeAudioCard.querySelector('.audio-time');
+            if (bar) bar.style.width = `${pct}%`;
+            if (time) time.innerText = formatDuration(Math.floor(activeAudioEl.currentTime));
+            if (!activeAudioEl.paused && !activeAudioEl.ended) {
+                activeAudioRaf = requestAnimationFrame(syncAudioProgress);
+            }
+        }
+
+        function toggleAudioNote(btn) {
+            const card = btn.closest('.notez-audio-card');
+            const src = card && card.getAttribute('data-audio-src');
+            if (!src) return;
+
+            if (activeAudioEl && activeAudioCard === card) {
+                if (activeAudioEl.paused) {
+                    activeAudioEl.play().then(() => {
+                        btn.innerHTML = PAUSE_SVG;
+                        syncAudioProgress();
+                    }).catch(() => showToast('Could not play audio clip', true));
+                } else {
+                    activeAudioEl.pause();
+                    cancelAnimationFrame(activeAudioRaf);
+                    btn.innerHTML = PLAY_SVG;
+                }
+                return;
+            }
+
+            if (activeAudioEl) {
+                activeAudioEl.pause();
+                resetActiveAudioUI();
+            }
+
+            activeAudioCard = card;
+            activeAudioEl = new Audio(src);
+            btn.innerHTML = PAUSE_SVG;
+
+            activeAudioEl.ontimeupdate = syncAudioProgress;
+            activeAudioEl.onended = () => {
+                resetActiveAudioUI();
+                activeAudioCard = null;
+                activeAudioEl = null;
+            };
+            activeAudioEl.play().then(syncAudioProgress).catch(() => showToast('Could not play audio clip', true));
+        }
+
+        function removeAudioCard(btn) {
+            const card = btn.closest('.notez-audio-card');
+            if (activeAudioCard === card && activeAudioEl) {
+                activeAudioEl.pause();
+                activeAudioEl = null;
+                activeAudioCard = null;
+            }
+            card.remove();
+            updateCurrentNoteBody();
+        }
+
+        // Image Right-Click Context Popup (Resize & Remove)
+        function handleEditorContextMenu(event) {
+            const img = event.target && event.target.tagName === 'IMG' ? event.target : null;
+            if (!img) {
+                closeImageContextMenu();
+                return;
+            }
+            const editor = document.getElementById('note-body-editor');
+            if (!editor || editor.contentEditable !== 'true') return;
+            event.preventDefault();
+            contextTargetImg = img;
+
+            const pct = parseInt(img.style.width, 10) || 100;
+            const slider = document.getElementById('img-size-slider');
+            const badge = document.getElementById('img-size-badge');
+            if (slider) slider.value = pct;
+            if (badge) badge.textContent = `${pct}%`;
+
+            const menu = document.getElementById('image-context-menu');
+            menu.classList.remove('hidden');
+            const x = Math.min(event.clientX, window.innerWidth - menu.offsetWidth - 12);
+            const y = Math.min(event.clientY, window.innerHeight - menu.offsetHeight - 12);
+            menu.style.left = `${Math.max(8, x)}px`;
+            menu.style.top = `${Math.max(8, y)}px`;
+            initIcons();
+        }
+
+        function closeImageContextMenu() {
+            document.getElementById('image-context-menu')?.classList.add('hidden');
+            contextTargetImg = null;
+        }
+
+        function resizeContextImage(pct, closeAfter = true) {
+            if (!contextTargetImg) return;
+            const clamped = Math.max(15, Math.min(100, Number(pct) || 100));
+            contextTargetImg.style.width = `${clamped}%`;
+            contextTargetImg.style.height = 'auto';
+            const slider = document.getElementById('img-size-slider');
+            const badge = document.getElementById('img-size-badge');
+            if (slider) slider.value = clamped;
+            if (badge) badge.textContent = `${clamped}%`;
+            updateCurrentNoteBody();
+            if (closeAfter) closeImageContextMenu();
+        }
+
+        function removeContextImage() {
+            if (!contextTargetImg) return;
+            contextTargetImg.remove();
+            closeImageContextMenu();
+            updateCurrentNoteBody();
+        }
+
+        document.addEventListener('click', (e) => {
+            const imgMenu = document.getElementById('image-context-menu');
+            if (imgMenu && !imgMenu.classList.contains('hidden') && !imgMenu.contains(e.target)) {
+                closeImageContextMenu();
+            }
+        });
+
+        // Settings & About Modal
+        function applyBrandingUI() {
+            document.body.classList.toggle('print-branding-enabled', exportBranding);
+            const btn = document.getElementById('branding-toggle-btn');
+            if (btn) {
+                btn.setAttribute('aria-checked', exportBranding ? 'true' : 'false');
+                btn.classList.toggle('bg-notez-amber', exportBranding);
+                btn.classList.toggle('bg-black/20', !exportBranding);
+                btn.classList.toggle('dark:bg-white/20', !exportBranding);
+                btn.classList.toggle('justify-end', exportBranding);
+                btn.classList.toggle('justify-start', !exportBranding);
+            }
+        }
+
+        function toggleExportBranding() {
+            exportBranding = !exportBranding;
+            localStorage.setItem('notez_export_branding', exportBranding ? 'true' : 'false');
+            applyBrandingUI();
+        }
+
+        function chooseExportFolder() {
+            if (!notezBridge || !notezBridge.chooseExportDir) {
+                showToast('Folder picker is available in the desktop app.', true);
+                return;
+            }
+            notezBridge.chooseExportDir((dir) => {
+                if (dir) {
+                    exportDir = dir;
+                    const inp = document.getElementById('export-dir-input');
+                    if (inp) inp.value = dir;
+                    showToast(`Exports will save to ${dir}`);
+                }
+            });
+        }
+
+        function saveManualExportFolder() {
+            const inp = document.getElementById('export-dir-input');
+            const val = inp ? inp.value.trim() : '';
+            if (notezBridge && notezBridge.setExportDir) {
+                notezBridge.setExportDir(val, (saved) => {
+                    exportDir = saved;
+                    if (inp) inp.value = saved;
+                    showToast(saved ? `Exports will save to ${saved}` : 'Cleared default export folder');
+                });
+            }
+        }
+
+        function clearExportFolder() {
+            const inp = document.getElementById('export-dir-input');
+            if (inp) inp.value = '';
+            exportDir = '';
+            if (notezBridge && notezBridge.setExportDir) {
+                notezBridge.setExportDir('', () => showToast('Exports will ask for location each time'));
+            }
+        }
+
+        function openAboutModal() {
+            const inp = document.getElementById('export-dir-input');
+            if (inp) inp.value = exportDir || '';
+            applyBrandingUI();
+            document.getElementById('about-modal').classList.remove('hidden');
+            initIcons();
+        }
+        function closeAboutModal() {
+            document.getElementById('about-modal').classList.add('hidden');
+        }
+
+        // Keyboard shortcuts
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closeColorModal();
+                closeDrawingCanvas();
+                closeFolderModal();
+                closeUnlockModal();
+                closeExportModal();
+                closeAudioModal();
+                closeAboutModal();
+                closeImageContextMenu();
+                document.getElementById('folder-picker-menu')?.classList.add('hidden');
+            } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
+                e.preventDefault();
+                createNewNote();
+            }
+        });
+
+        function formatDate(isoStr) {
+            const date = new Date(isoStr);
+            const now = new Date();
+            if (date.toDateString() === now.toDateString()) return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            return date.toLocaleDateString([], { month: 'numeric', day: 'numeric', year: '2-digit' });
+        }
+
+        function formatFullDate(isoStr) {
+            const date = new Date(isoStr);
+            return date.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + ' at ' + date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        }
+
+        // Theme persistence
+        const savedTheme = localStorage.getItem('notez_theme');
+        let isDark = savedTheme ? savedTheme === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+        function applyThemeUI() {
+            document.documentElement.classList.toggle('dark', isDark);
+            document.getElementById('dark-mode-label').innerText = isDark ? 'Dark Mode' : 'Light Mode';
+            const wrap = document.getElementById('dark-mode-icon-wrap');
+            if (wrap) wrap.innerHTML = `<i data-lucide="${isDark ? 'sun' : 'moon'}" class="w-4 h-4"></i>`;
+        }
+        function toggleDarkMode() {
+            isDark = !isDark;
+            localStorage.setItem('notez_theme', isDark ? 'dark' : 'light');
+            applyThemeUI();
+            initIcons();
+        }
+
+        applyThemeUI();
+        applyBrandingUI();
+        initNotezBridge();
+        render();
+    </script>
+</body>
+</html>

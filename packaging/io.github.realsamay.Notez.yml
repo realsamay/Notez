@@ -48,4 +48,4 @@ modules:
       - type: git
         url: https://github.com/realsamay/Notez.git
         tag: v1.0.0
-        commit: TBD
+        commit: 2785b0785f63f7dcc04f0fe99428e1ab575c3097

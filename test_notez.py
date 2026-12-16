@@ -45,6 +45,7 @@ def main():
     assert {(16, 16), (32, 32), (64, 64), (128, 128), (1024, 1024)} <= icon_sizes, f"Missing icon sizes: {icon_sizes}"
     tmpdir = tempfile.TemporaryDirectory()
     notez_app.SETTINGS_PATH = os.path.join(tmpdir.name, "notez_settings.json")
+    notez_app.DATA_PATH = os.path.join(tmpdir.name, "notes.json")
     auto_export_dir = os.path.join(tmpdir.name, "exports")
 
     profile = QWebEngineProfile("NotezSelfTest", None)
@@ -275,7 +276,7 @@ def _run_checks(page, bridge, downloaded, pdf_done, auto_export_dir, js_errors):
             hasDrawing,
             tags,
             aboutVisible,
-            hasBuildNum: aboutText.includes('Build 2026.12.09'),
+            hasBuildNum: aboutText.includes('Build 2026.12.16'),
             blinkHref,
             hasBrandingToggle,
         };
@@ -640,7 +641,57 @@ def _run_checks(page, bridge, downloaded, pdf_done, auto_export_dir, js_errors):
     assert all(trash_res.values())
 
     assert not js_errors, f"Unexpected JS errors: {js_errors}"
+    _test_persistence_reopen()
     print("ALL NOTEZ END-TO-END CHECKS PASSED!")
+
+
+def _test_persistence_reopen():
+    with tempfile.TemporaryDirectory() as pdir:
+        prev_data = notez_app.DATA_PATH
+        prev_settings = notez_app.SETTINGS_PATH
+        notez_app.DATA_PATH = os.path.join(pdir, "notes.json")
+        notez_app.SETTINGS_PATH = os.path.join(pdir, "settings.json")
+        try:
+            w1 = notez_app.NotezApp()
+            assert w1.profile.isOffTheRecord() is False
+            w1.showMinimized()
+            loaded1 = QEventLoop()
+            w1.browser.loadFinished.connect(lambda ok: loaded1.quit())
+            QTimer.singleShot(8000, loaded1.quit)
+            loaded1.exec()
+            wait_ms(800)
+            run_js_sync(w1.page, """
+            (() => {
+                createNewNote();
+                document.getElementById('note-title-input').value = 'Persist v1.1 Test';
+                updateCurrentNoteTitle();
+                document.getElementById('note-body-editor').innerHTML = '<p>Saved across restart</p>';
+                updateCurrentNoteBody();
+                flushBridgeData();
+            })();
+            """)
+            wait_ms(300)
+            assert os.path.exists(notez_app.DATA_PATH)
+            w1.close()
+            wait_ms(100)
+
+            w2 = notez_app.NotezApp()
+            w2.showMinimized()
+            loaded2 = QEventLoop()
+            w2.browser.loadFinished.connect(lambda ok: loaded2.quit())
+            QTimer.singleShot(8000, loaded2.quit)
+            loaded2.exec()
+            wait_ms(800)
+            reloaded = run_js_sync(w2.page, """
+            (() => notes.some(n => n.title === 'Persist v1.1 Test' && n.body.includes('Saved across restart')))();
+            """)
+            w2.close()
+            wait_ms(100)
+            print("Close-and-reopen persistence check:", reloaded)
+            assert reloaded is True
+        finally:
+            notez_app.DATA_PATH = prev_data
+            notez_app.SETTINGS_PATH = prev_settings
 
 
 if __name__ == "__main__":

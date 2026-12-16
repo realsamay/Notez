@@ -36,11 +36,11 @@
   <screenshots>
     <screenshot type="default">
       <caption>Clean 3-pane editor with circular checklists, tables, and inline math</caption>
-      <image>https://raw.githubusercontent.com/realsamay/Notez/v1.0.0/assets/screenshots/notez-light.png</image>
+      <image>https://raw.githubusercontent.com/realsamay/Notez/v1.1.0/assets/screenshots/notez-light.png</image>
     </screenshot>
     <screenshot>
       <caption>True black dark mode workspace</caption>
-      <image>https://raw.githubusercontent.com/realsamay/Notez/v1.0.0/assets/screenshots/notez-dark.png</image>
+      <image>https://raw.githubusercontent.com/realsamay/Notez/v1.1.0/assets/screenshots/notez-dark.png</image>
     </screenshot>
   </screenshots>
 
@@ -52,6 +52,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="1.1.0" date="2026-12-16">
+      <description>
+        <p>Fixed local note persistence across restarts with dedicated WebEngine profile and atomic notes.json storage, reduced background Chromium processes, and cleaned up desktop integration.</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-12-09">
       <description>
         <p>First packaged desktop release with rich text editing, circular checklists, tables, inline math, image paste and resize, voice recording, password and Blink locking, and PDF/PNG/JPEG/Markdown exports.</p>

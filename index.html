@@ -570,7 +570,7 @@
                     <img src="assets/notez.png" alt="Notez" class="w-11 h-11 rounded-xl shadow-sm shrink-0">
                     <div>
                         <h3 class="font-bold text-lg leading-tight text-notez-textLight dark:text-notez-textDark">Notez</h3>
-                        <p id="app-build-label" class="text-xs text-notez-subtextLight dark:text-notez-subtextDark font-medium">Version 1.0.0 · Build 2026.12.09 · Works with @Blink</p>
+                        <p id="app-build-label" class="text-xs text-notez-subtextLight dark:text-notez-subtextDark font-medium">Version 1.1.0 · Build 2026.12.16 · Works with @Blink</p>
                     </div>
                 </div>
                 <button type="button" onclick="closeAboutModal()" class="p-1 rounded-lg hover:bg-black/10 dark:hover:bg-white/10 transition text-notez-subtextLight dark:text-notez-subtextDark"><i data-lucide="x" class="w-5 h-5"></i></button>
@@ -674,29 +674,41 @@
             }
         ];
 
+        function normalizeNotesList(parsed) {
+            if (!Array.isArray(parsed)) return DEFAULT_NOTES;
+            return parsed.map((n, idx) => ({
+                ...n,
+                id: String(n?.id || (Date.now() + idx)),
+                title: typeof n?.title === 'string' ? n.title : '',
+                body: typeof n?.body === 'string' ? n.body : '<p><br></p>',
+                folder: typeof n?.folder === 'string' && n.folder ? n.folder : 'Personal',
+                pinned: !!n?.pinned,
+                locked: !!n?.locked,
+                trashed: !!n?.trashed,
+                updatedAt: n?.updatedAt || new Date().toISOString(),
+            }));
+        }
+
         function loadNormalizedNotes() {
             try {
-                const parsed = JSON.parse(localStorage.getItem('notez_app_data'));
-                if (!Array.isArray(parsed)) return DEFAULT_NOTES;
-                return parsed.map((n, idx) => ({
-                    ...n,
-                    id: String(n?.id || (Date.now() + idx)),
-                    title: typeof n?.title === 'string' ? n.title : '',
-                    body: typeof n?.body === 'string' ? n.body : '<p><br></p>',
-                    folder: typeof n?.folder === 'string' && n.folder ? n.folder : 'Personal',
-                    pinned: !!n?.pinned,
-                    locked: !!n?.locked,
-                    trashed: !!n?.trashed,
-                    updatedAt: n?.updatedAt || new Date().toISOString(),
-                }));
+                return normalizeNotesList(JSON.parse(localStorage.getItem('notez_app_data')));
             } catch (e) {
                 return DEFAULT_NOTES;
             }
         }
 
+        function loadNormalizedFolders() {
+            try {
+                const parsed = JSON.parse(localStorage.getItem('notez_folders'));
+                return Array.isArray(parsed) && parsed.length ? parsed.map(String) : ['Personal', 'Work & Projects', 'Ideas'];
+            } catch (e) {
+                return ['Personal', 'Work & Projects', 'Ideas'];
+            }
+        }
+
         let notes = loadNormalizedNotes();
 
-        let folders = JSON.parse(localStorage.getItem('notez_folders')) || ['Personal', 'Work & Projects', 'Ideas'];
+        let folders = loadNormalizedFolders();
         let activeFolder = 'all';
         let activeTag = null;
         let activeNoteId = notes.length > 0 ? notes[0].id : null;
@@ -714,11 +726,72 @@
         let isDeletingNote = false;
         let deleteTimer = null;
         let lastRenderedNoteId = null;
+        let saveBridgeTimer = null;
+
+        function flushBridgeData() {
+            clearTimeout(saveBridgeTimer);
+            saveBridgeTimer = null;
+            if (!notezBridge || !notezBridge.saveData) return;
+            try {
+                notezBridge.saveData(JSON.stringify({
+                    notes,
+                    folders,
+                    theme: isDark ? 'dark' : 'light',
+                    exportBranding,
+                }));
+            } catch (e) {}
+        }
+
+        function scheduleBridgeSave(immediate = false) {
+            if (!notezBridge || !notezBridge.saveData) return;
+            if (immediate) {
+                flushBridgeData();
+                return;
+            }
+            clearTimeout(saveBridgeTimer);
+            saveBridgeTimer = setTimeout(flushBridgeData, 150);
+        }
+
+        window.addEventListener('beforeunload', flushBridgeData);
 
         function initNotezBridge() {
             if (typeof QWebChannel === 'undefined' || !window.qt || !window.qt.webChannelTransport) return;
             new QWebChannel(qt.webChannelTransport, (channel) => {
                 notezBridge = channel.objects.notezBridge;
+                if (notezBridge && notezBridge.loadData) {
+                    notezBridge.loadData((rawData) => {
+                        if (rawData) {
+                            try {
+                                const saved = JSON.parse(rawData);
+                                if (Array.isArray(saved?.notes)) {
+                                    notes = normalizeNotesList(saved.notes);
+                                    localStorage.setItem('notez_app_data', JSON.stringify(notes));
+                                }
+                                if (Array.isArray(saved?.folders) && saved.folders.length) {
+                                    folders = saved.folders.map(String);
+                                    localStorage.setItem('notez_folders', JSON.stringify(folders));
+                                }
+                                if (saved?.theme === 'dark' || saved?.theme === 'light') {
+                                    isDark = saved.theme === 'dark';
+                                    localStorage.setItem('notez_theme', saved.theme);
+                                    applyThemeUI();
+                                }
+                                if (typeof saved?.exportBranding === 'boolean') {
+                                    exportBranding = saved.exportBranding;
+                                    localStorage.setItem('notez_export_branding', exportBranding ? 'true' : 'false');
+                                    applyBrandingUI();
+                                }
+                                if (!notes.some(n => n.id === activeNoteId)) {
+                                    activeNoteId = notes.length > 0 ? notes[0].id : null;
+                                }
+                                render();
+                            } catch (e) {}
+                        } else {
+                            // First launch or migration from localStorage: persist straight to notes.json on disk.
+                            scheduleBridgeSave(true);
+                        }
+                    });
+                }
                 if (notezBridge && notezBridge.getConfig) {
                     notezBridge.getConfig((raw) => {
                         try {
@@ -761,15 +834,17 @@
             if (window.lucide) lucide.createIcons();
         }
 
-        // shortcut: base64 media & plaintext note.password live in localStorage (~5-10MB quota); upgrade to SQLite + attachment files + PBKDF2/AES-GCM for heavy media or strong encryption.
+        // shortcut: base64 media & plaintext note.password live in localStorage/notes.json; upgrade to attachment files + PBKDF2/AES-GCM for heavy media or strong encryption.
         function saveNotesToStorage() {
             try {
                 localStorage.setItem('notez_app_data', JSON.stringify(notes));
-                return true;
             } catch (e) {
                 showToast('Storage full — could not save changes.', true);
+                scheduleBridgeSave();
                 return false;
             }
+            scheduleBridgeSave();
+            return true;
         }
 
         function render() {
@@ -1355,6 +1430,7 @@
             }
             folders.push(name);
             localStorage.setItem('notez_folders', JSON.stringify(folders));
+            scheduleBridgeSave(true);
             closeFolderModal();
             render();
         }
@@ -2567,6 +2643,7 @@
             exportBranding = !exportBranding;
             localStorage.setItem('notez_export_branding', exportBranding ? 'true' : 'false');
             applyBrandingUI();
+            scheduleBridgeSave(true);
         }
 
         function chooseExportFolder() {
@@ -2662,6 +2739,7 @@
             localStorage.setItem('notez_theme', isDark ? 'dark' : 'light');
             applyThemeUI();
             initIcons();
+            scheduleBridgeSave(true);
         }
 
         applyThemeUI();

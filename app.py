@@ -11,7 +11,7 @@ from PyQt6.QtCore import QObject, QThread, QUrl, Qt, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QDesktopServices, QIcon, QPixmap
 from PyQt6.QtWidgets import QApplication, QMainWindow, QFileDialog
 from PyQt6.QtWebChannel import QWebChannel
-from PyQt6.QtWebEngineCore import QWebEngineDownloadRequest, QWebEnginePage, QWebEngineSettings
+from PyQt6.QtWebEngineCore import QWebEngineDownloadRequest, QWebEnginePage, QWebEngineProfile, QWebEngineSettings
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 
 
@@ -19,6 +19,11 @@ SETTINGS_PATH = os.path.join(
     os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
     "notez",
     "settings.json",
+)
+DATA_PATH = os.path.join(
+    os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
+    "notez",
+    "notes.json",
 )
 BLINK_CONFIG_DIR = os.path.expanduser("~/.config/blink")
 APP_NAME = "Notez"
@@ -43,6 +48,10 @@ def _load_app_icon():
 
 def create_application(argv=None):
     """Creates QApplication with WM_CLASS and desktop ID matching the desktop entry."""
+    os.environ.setdefault(
+        "QTWEBENGINE_CHROMIUM_FLAGS",
+        "--disable-background-networking --disable-sync --no-pings --disable-extensions --disable-features=MediaRouter,Translate",
+    )
     QApplication.setApplicationName(APP_NAME)
     QApplication.setDesktopFileName(DESKTOP_FILE_NAME)
     args = [APP_NAME, *(sys.argv[1:] if argv is None else argv[1:])]
@@ -218,6 +227,29 @@ class NotezBridge(QObject):
         _save_settings(cfg)
         return clean
 
+    @pyqtSlot(result=str)
+    def loadData(self):
+        try:
+            with open(DATA_PATH, "r", encoding="utf-8") as f:
+                return f.read()
+        except OSError:
+            return ""
+
+    @pyqtSlot(str, result=bool)
+    def saveData(self, raw_json):
+        if not isinstance(raw_json, str) or not raw_json:
+            return False
+        try:
+            data_dir = os.path.dirname(DATA_PATH)
+            os.makedirs(data_dir, exist_ok=True)
+            tmp_path = DATA_PATH + ".tmp"
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                f.write(raw_json)
+            os.replace(tmp_path, DATA_PATH)
+            return True
+        except OSError:
+            return False
+
     @pyqtSlot(str, str, str)
     def verifyBlink(self, note_id, mode, note_title):
         if self._verify_thread and self._verify_thread.isRunning():
@@ -300,8 +332,15 @@ class NotezApp(QMainWindow):
         if not icon.isNull():
             self.setWindowIcon(icon)
 
+        web_data_dir = os.path.join(os.path.dirname(DATA_PATH), "webengine")
+        os.makedirs(web_data_dir, exist_ok=True)
+        # Qt6's defaultProfile() is OffTheRecord; use an explicit named profile so WebEngine state persists.
+        self.profile = QWebEngineProfile("Notez", self)
+        self.profile.setPersistentStoragePath(os.path.join(web_data_dir, "storage"))
+        self.profile.setCachePath(os.path.join(web_data_dir, "cache"))
+
         self.browser = QWebEngineView()
-        self.page = NotezPage(self.browser)
+        self.page = NotezPage(self.profile, self.browser)
         self.browser.setPage(self.page)
         self.browser.settings().setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, False)
 
@@ -309,13 +348,22 @@ class NotezApp(QMainWindow):
         self.bridge = NotezBridge(self)
         self.channel.registerObject("notezBridge", self.bridge)
         self.page.setWebChannel(self.channel)
-        self.page.profile().downloadRequested.connect(self._on_download_requested)
+        self.profile.downloadRequested.connect(self._on_download_requested)
 
         # Load local HTML
         html_path = os.path.abspath(os.path.join(os.path.dirname(__file__), 'index.html'))
         self.browser.setUrl(QUrl.fromLocalFile(html_path))
 
         self.setCentralWidget(self.browser)
+
+    def closeEvent(self, event):
+        if self.bridge._verify_thread and self.bridge._verify_thread.isRunning():
+            self.bridge._verify_thread.quit()
+            self.bridge._verify_thread.wait(500)
+        self.browser.setPage(None)
+        self.page.deleteLater()
+        self.profile.deleteLater()
+        super().closeEvent(event)
 
     def _on_download_requested(self, download):
         raw_suggested = download.downloadFileName() or download.suggestedFileName() or "Note"
